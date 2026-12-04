@@ -136,33 +136,22 @@ function formatLocalDateInput(date: Date) {
   return `${year}-${month}-${day}`;
 }
 
-const countryCentroids: Record<string, [number, number]> = {
-  US: [39, -98], CA: [57, -106], MX: [23, -102], BR: [-10, -52], AR: [-38, -64],
-  CL: [-30, -71], GB: [55, -3], IE: [53, -8], FR: [46, 2], DE: [51, 10],
-  ES: [40, -4], PT: [39, -8], IT: [42, 12], NL: [52, 5], BE: [50, 4],
-  CH: [47, 8], SE: [61, 15], NO: [62, 10], PL: [52, 20], RU: [60, 90],
-  ZA: [-29, 24], EG: [27, 30], NG: [9, 8], KE: [0, 38], AE: [24, 54],
-  IN: [22, 79], PK: [30, 70], BD: [24, 90], CN: [35, 103], JP: [36, 138],
-  KR: [36, 128], SG: [1, 104], ID: [-2, 118], TH: [16, 101], VN: [16, 108],
-  PH: [13, 122], AU: [-25, 134], NZ: [-41, 174],
-};
+const countryDisplayNames = new Intl.DisplayNames(["en"], { type: "region" });
+const recommendedEventNames = [
+  "signup_completed",
+  "onboarding_completed",
+  "feature_used",
+  "checkout_started",
+  "purchase_completed",
+] as const;
+const recommendedEventNameSet = new Set<string>(recommendedEventNames);
 
-function mapPoint(latitude: number, longitude: number): [number, number] {
-  const clampedLatitude = Math.max(-75, Math.min(75, latitude));
-  const x = ((longitude + 180) / 360) * 800;
-  const radians = (clampedLatitude * Math.PI) / 180;
-  const y = 200 - (Math.log(Math.tan(Math.PI / 4 + radians / 2)) * 400) / (2 * Math.PI);
-  return [x, y];
+function getCountryDisplayName(countryCode: string) {
+  const normalizedCode = countryCode.toUpperCase();
+  return /^[A-Z]{2}$/.test(normalizedCode)
+    ? countryDisplayNames.of(normalizedCode) ?? normalizedCode
+    : normalizedCode;
 }
-
-const continentOutlines = [
-  [[70,-165],[65,-135],[55,-125],[50,-130],[32,-118],[25,-110],[15,-100],[8,-82],[20,-75],[35,-75],[48,-60],[58,-65],[68,-80],[72,-110],[70,-135]],
-  [[12,-80],[5,-75],[-5,-80],[-15,-75],[-25,-70],[-40,-72],[-55,-65],[-50,-45],[-35,-35],[-10,-50],[5,-60]],
-  [[72,-10],[65,5],[58,30],[50,35],[45,25],[35,35],[30,25],[35,5],[45,-10],[55,-5],[62,-15]],
-  [[35,-18],[25,-10],[15,-17],[5,-5],[-5,10],[-18,15],[-35,20],[-35,32],[-20,42],[-5,50],[10,42],[20,35],[30,32],[35,20]],
-  [[70,35],[70,80],[60,100],[55,130],[45,145],[35,138],[25,120],[10,110],[0,105],[10,80],[20,65],[30,45],[45,40],[55,55],[65,50]],
-  [[-12,112],[-18,120],[-25,115],[-35,120],[-40,145],[-30,153],[-20,150],[-12,135]],
-].map((points) => points.map(([latitude, longitude]) => mapPoint(latitude!, longitude!)));
 
 function GeographyExplorerView({ projectId }: { projectId: string }) {
   const [countries, setCountries] = useState<CountryActivity[]>([]);
@@ -182,31 +171,16 @@ function GeographyExplorerView({ projectId }: { projectId: string }) {
     return () => { active = false; };
   }, [projectId]);
 
-  const maximum = Math.max(1, ...countries.map(({ occurrences }) => occurrences));
-  const visibleCountries = countries.filter(({ country }) => countryCentroids[country]);
+  const rankedCountries = [...countries].sort((left, right) => right.occurrences - left.occurrences);
+  const maximum = Math.max(1, ...rankedCountries.map(({ occurrences }) => occurrences));
   return <>
-    <section className="page-heading explorer-page-heading"><div><div className="eyebrow"><span className="status-dot" /> APPROXIMATE EVENT ORIGINS</div><h1>Geography</h1><p>Country activity is based on country codes provided by your event source.</p></div></section>
+    <section className="page-heading explorer-page-heading"><div><div className="eyebrow"><span className="status-dot" /> CAPTURED COUNTRY DATA</div><h1>Geography</h1><p>Country activity is shown only when your events include an ISO country code.</p></div></section>
     {error && <p className="projects-error" role="alert">{error}</p>}
     <section className="panel geography-panel" aria-busy={loading}>
       <div className="panel-heading"><div><h2>Activity by country</h2><p>{countries.length ? `${countries.length} countries captured` : "Country is optional event context."}</p></div><Globe2 size={18} /></div>
-      <div className="geography-map">
-        <svg viewBox="0 0 800 400" role="img" aria-label="World map showing event activity by country">
-          <rect width="800" height="400" rx="14" className="map-ocean" />
-          {[80, 160, 240, 320].map((y) => <line key={`lat-${y}`} x1="0" x2="800" y1={y} y2={y} className="map-grid" />)}
-          {[160, 320, 480, 640].map((x) => <line key={`lon-${x}`} y1="0" y2="400" x1={x} x2={x} className="map-grid" />)}
-          {continentOutlines.map((points, index) => <polygon key={index} points={points.map(([x, y]) => `${x},${y}`).join(" ")} className="map-land" />)}
-          {visibleCountries.map((item) => {
-            const [latitude, longitude] = countryCentroids[item.country]!;
-            const [x, y] = mapPoint(latitude, longitude);
-            return <circle key={item.country} cx={x} cy={y} r={5 + Math.sqrt(item.occurrences / maximum) * 14} className="map-activity-dot">
-              <title>{`${item.country}: ${item.occurrences.toLocaleString()} events, ${item.users.toLocaleString()} users`}</title>
-            </circle>;
-          })}
-        </svg>
-      </div>
       {!loading && countries.length === 0 && <p className="explorer-empty">No country context has been captured yet. Send an ISO 3166-1 alpha-2 country code with your events.</p>}
-      {countries.length > 0 && <div className="country-rankings">{countries.map((country) => <div className="country-ranking" key={country.country}><strong>{country.country}</strong><span>{country.occurrences.toLocaleString()} events</span><small>{country.users.toLocaleString()} users</small><i><b style={{ width: `${Math.max(3, (country.occurrences / maximum) * 100)}%` }} /></i></div>)}</div>}
-      <p className="settings-hint">The map uses approximate country centroids and is not precise location tracking. Pulse does not store raw IP addresses or infer location.</p>
+      {rankedCountries.length > 0 && <div className="country-rankings">{rankedCountries.map((country) => <div className="country-ranking" key={country.country}><span className="country-code">{country.country.toUpperCase()}</span><strong>{getCountryDisplayName(country.country)}</strong><span className="country-events">{country.occurrences.toLocaleString()} events</span><small>{country.users.toLocaleString()} users</small><i><b style={{ width: `${Math.max(3, (country.occurrences / maximum) * 100)}%` }} /></i></div>)}</div>}
+      <p className="settings-hint">Country counts come from event context supplied by your source. Pulse does not store raw IP addresses or infer location.</p>
     </section>
   </>;
 }
@@ -297,8 +271,8 @@ function SavedReportsView({
     {error && <p className="projects-error" role="alert">{error}</p>}
     {canManage && <form className="report-builder panel" onSubmit={(event) => void saveReport(event)}>
       <label className="settings-field"><span>Report name</span><input value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={100} required /></label>
-      <label className="settings-field"><span>Data view</span><select value={reportType} onChange={(event) => setReportType(event.target.value as SavedReport["config"]["reportType"])}><option value="overview">Overview</option><option value="events">Events</option><option value="users">Users</option><option value="retention">Retention</option></select></label>
-      <label className="settings-field"><span>Period</span><select value={range} onChange={(event) => setRange(event.target.value as SavedReport["config"]["range"])}><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option></select></label>
+      <label className="settings-field select-field"><span>Data view</span><select value={reportType} onChange={(event) => setReportType(event.target.value as SavedReport["config"]["reportType"])}><option value="overview">Overview</option><option value="events">Events</option><option value="users">Users</option><option value="retention">Retention</option></select><ChevronDown size={14} aria-hidden="true" /></label>
+      <label className="settings-field select-field"><span>Period</span><select value={range} onChange={(event) => setRange(event.target.value as SavedReport["config"]["range"])}><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option></select><ChevronDown size={14} aria-hidden="true" /></label>
       <button className="primary-button" type="submit" disabled={busy || !name.trim()}><Save size={14} />Save report</button>
     </form>}
     <section className="panel explorer-panel">
@@ -1110,7 +1084,7 @@ function DeveloperSetupView({
       </section>
       <section className="content-grid setup-grid">
         <article className="panel"><div className="panel-heading"><div><h2>Quick start</h2><p>Choose your integration path.</p></div></div><div className="setup-guide-tabs">{(["server", "next", "debug"] as const).map((tab) => <button key={tab} type="button" className={guide === tab ? "setup-guide-tab active" : "setup-guide-tab"} onClick={() => { setGuide(tab); setCopied(false); }}>{tab === "server" ? "Node.js SDK" : tab === "next" ? "Next.js" : "Debug with curl"}</button>)}</div><div className="code-block"><button type="button" className="code-copy" onClick={() => void copySnippet()}><Copy size={13} />{copied ? "Copied" : "Copy"}</button><pre><code>{currentSnippet}</code></pre></div><p className="settings-hint">The SDK sends stable event IDs for idempotency. The ingestion API validates event names, timestamps, payload size, and revenue values.</p></article>
-        <article className="panel"><div className="panel-heading"><div><h2>Event checklist</h2><p>Keep events consistent and useful.</p></div></div><ul className="setup-checklist"><li>Use stable, lowercase event names such as <code>signup_completed</code>.</li><li>Send a stable <code>userId</code> after authentication or <code>anonymousId</code> before it.</li><li>Keep properties small, structured, and free of sensitive personal data.</li><li>Send revenue only as a non-negative numeric <code>properties.revenue</code>.</li><li>Inspect successful ingestion in Events and Real-time.</li></ul></article>
+        <article className="panel"><div className="panel-heading"><div><h2>Event checklist</h2><p>Keep events consistent and useful.</p></div></div><ul className="setup-checklist"><li>Recommended product events: <code>signup_completed</code>, <code>onboarding_completed</code>, <code>feature_used</code>, <code>checkout_started</code>, and <code>purchase_completed</code>.</li><li>Send a stable <code>userId</code> after authentication or <code>anonymousId</code> before it.</li><li>Keep properties small, structured, and free of sensitive personal data.</li><li>Send revenue only as a non-negative numeric <code>properties.revenue</code>.</li><li>Inspect successful ingestion in Events and Real-time. Suggested events are not collected until your app sends them.</li></ul></article>
       </section>
       <section className="panel setup-keys"><ProjectKeysPanel organizationId={organizationId} projectId={projectId} canManage={canManage} /></section>
     </>}
@@ -1132,15 +1106,21 @@ function FunnelExplorerView({ projectId, canManage }: { projectId: string; canMa
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setError("");
+    setSelectedId("");
+    setResult(null);
     Promise.all([getProjectFunnels(projectId), getProjectEvents(projectId, "90d")])
       .then(([saved, eventOverview]) => {
         if (!active) return;
         setFunnels(saved);
         setEventNames(eventOverview.events.map(({ eventName }) => eventName));
-        if (!selectedId && saved[0]) {
+        if (saved[0]) {
           setSelectedId(saved[0].id);
           setName(saved[0].name);
           setSteps(saved[0].steps);
+        } else {
+          setName("");
+          setSteps(["", ""]);
         }
       })
       .catch((cause: unknown) => {
@@ -1150,7 +1130,7 @@ function FunnelExplorerView({ projectId, canManage }: { projectId: string; canMa
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [projectId, selectedId]);
+  }, [projectId]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -1233,8 +1213,13 @@ function FunnelExplorerView({ projectId, canManage }: { projectId: string; canMa
       <article className="panel"><div className="panel-heading"><div><h2>Funnel builder</h2><p>Select ordered events to measure progression.</p></div></div>
         <form className="funnel-form" onSubmit={save}>
           <label className="settings-field"><span>Funnel name</span><input value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={100} required disabled={!canManage} /></label>
-          <div className="funnel-step-list">{steps.map((step, index) => <label className="funnel-step" key={index}><span className="funnel-step-number">{index + 1}</span><select required aria-label={`Funnel step ${index + 1}`} value={step} onChange={(event) => setSteps((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} disabled={!canManage}><option value="">Choose event…</option>{eventNames.map((eventName) => <option key={eventName} value={eventName}>{eventName}</option>)}</select>{index < steps.length - 1 && <span className="funnel-arrow">↓</span>}</label>)}</div>
-          {steps.length < 10 && <button className="text-button" type="button" disabled={!canManage || eventNames.length === 0} onClick={() => setSteps((current) => [...current, ""])}><Plus size={14} /> Add step</button>}
+          <div className="funnel-step-list">{steps.map((step, index) => {
+            const suggestedEvents = recommendedEventNames.filter((eventName) => !eventNames.includes(eventName));
+            const eventIsUnobserved = step && !eventNames.includes(step) && !recommendedEventNameSet.has(step);
+            return <label className="funnel-step" key={index}><span className="funnel-step-number">{index + 1}</span><select required aria-label={`Funnel step ${index + 1}`} value={step} onChange={(event) => setSteps((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} disabled={!canManage}><option value="">Choose event…</option>{eventIsUnobserved && <option value={step}>{step} (not recently observed)</option>}{eventNames.length > 0 && <optgroup label="Observed events">{eventNames.map((eventName) => <option key={eventName} value={eventName}>{eventName}</option>)}</optgroup>}{suggestedEvents.length > 0 && <optgroup label="Suggested events — track these first">{suggestedEvents.map((eventName) => <option key={eventName} value={eventName}>{eventName}</option>)}</optgroup>}</select><ChevronDown className="funnel-select-chevron" size={14} aria-hidden="true" />{index < steps.length - 1 && <span className="funnel-arrow">↓</span>}</label>;
+          })}</div>
+          {!eventNames.length && <p className="settings-hint funnel-empty-events">No events observed yet. Choose a suggested event above, then send it from your application.</p>}
+          {steps.length < 10 && <button className="text-button" type="button" disabled={!canManage} onClick={() => setSteps((current) => [...current, ""])}><Plus size={14} /> Add step</button>}
           {steps.length > 2 && <button className="text-button" type="button" disabled={!canManage} onClick={() => setSteps((current) => current.slice(0, -1))}><X size={14} /> Remove last step</button>}
           {canManage && <div className="utility-modal-actions"><button className="secondary-button" type="button" onClick={() => { setSelectedId(""); setName(""); setSteps(["", ""]); setResult(null); }}>New funnel</button><button className="primary-button" disabled={saving || !name.trim() || steps.some((step) => !step)}><Save size={14} />{saving ? "Saving…" : selectedId ? "Save changes" : "Save funnel"}</button></div>}
         </form>
