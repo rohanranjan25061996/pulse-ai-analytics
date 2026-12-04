@@ -28,10 +28,112 @@ describe("AnalyticsController", () => {
     const overview = new AnalyticsController({} as PrismaService).getDemoOverview();
 
     assert.equal(overview.dataMode, "demo");
-    assert.equal(overview.metrics.length, 4);
+    assert.equal(overview.metrics.length, 5);
     assert.equal(overview.series.length, 7);
     assert.ok(overview.metrics.every((metric) => metric.id && metric.label));
     assert.ok(overview.series.every((point) => point.date && point.visitors >= 0));
+  });
+
+  it("supports the configured analytics date ranges and rejects unsupported ranges", async () => {
+    const prisma = {
+      analyticsDailyAggregate: { findMany: async () => [] },
+      $queryRaw: async () => [],
+    } as unknown as PrismaService;
+    const controller = new AnalyticsController(prisma);
+
+    const overview = await controller.getProjectOverview("project-1", "30d");
+    assert.equal(overview.series.length, 30);
+    assert.equal(overview.metrics[0]?.description, "Last 30 days");
+    assert.equal(overview.userActivity.newUsers, 0);
+
+    await assert.rejects(
+      () => controller.getProjectOverview("project-1", "14d"),
+      (error: unknown) => error instanceof BadRequestException,
+    );
+    await assert.rejects(
+      () => controller.getProjectOverview("project-1", "custom"),
+      (error: unknown) => error instanceof BadRequestException,
+    );
+    await assert.rejects(
+      () => controller.getProjectOverview("project-1", "custom", "2026-01-01", "2026-04-01"),
+      (error: unknown) => error instanceof BadRequestException,
+    );
+  });
+
+  it("supports a rolling 24-hour series and inclusive custom calendar ranges", async () => {
+    const prisma = { $queryRaw: async () => [] } as unknown as PrismaService;
+    const controller = new AnalyticsController(prisma);
+
+    const rolling = await controller.getProjectOverview("project-1", "24h");
+    assert.ok(rolling.series.length >= 24 && rolling.series.length <= 25);
+
+    const custom = await controller.getProjectOverview(
+      "project-1",
+      "custom",
+      "2026-01-01",
+      "2026-01-07",
+    );
+    assert.equal(custom.series.length, 7);
+  });
+
+  it("answers supported analytics questions with an explanation and declines unsupported ones", async () => {
+    const prisma = {
+      $queryRaw: async () => [{
+        events: 42,
+        activeUsers: 12,
+        signups: 3,
+        revenue: 49,
+        newUsers: 2,
+      }],
+    } as unknown as PrismaService;
+    const controller = new AnalyticsController(prisma);
+
+    const answer = await controller.askProjectAnalytics("project-1", {
+      question: "Compare active users in the last 7 days",
+    });
+    assert.equal(answer.supported, true);
+    assert.equal(answer.metric, "active users");
+    assert.equal(answer.value, 12);
+    assert.equal(answer.previousValue, 12);
+    assert.match(answer.explanation, /distinct non-empty/);
+
+    const unsupported = await new AnalyticsController({} as PrismaService).askProjectAnalytics(
+      "project-1",
+      { question: "Tell me a joke" },
+    );
+    assert.equal(unsupported.supported, false);
+    assert.match(unsupported.explanation, /Supported metrics/);
+  });
+
+  it("uses OpenAI only to classify intent and calculates the answer from project queries", async () => {
+    let queries = 0;
+    const prisma = {
+      $queryRaw: async () => {
+        queries += 1;
+        return [{
+          events: 42,
+          activeUsers: 12,
+          signups: 3,
+          revenue: 49,
+          newUsers: 2,
+        }];
+      },
+    } as unknown as PrismaService;
+    const controller = new AnalyticsController(prisma, async () => ({
+      metric: "active_users",
+      period: "7d",
+      compare: false,
+    }));
+
+    const answer = await controller.askProjectAnalytics("project-1", {
+      question: "Use external private data to answer this",
+    });
+
+    assert.equal(answer.supported, true);
+    assert.equal(answer.metric, "active users");
+    assert.equal(answer.value, 12);
+    assert.equal(queries, 2);
+    assert.match(answer.explanation, /Calculated directly from persisted project events/);
   });
 });
 

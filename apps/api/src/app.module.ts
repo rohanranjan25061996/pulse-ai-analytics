@@ -14,6 +14,10 @@ import { IngestionController } from "./ingestion/ingestion.controller";
 import { ProjectApiKeyGuard } from "./ingestion/project-api-key.guard";
 import { IngestionQueueService } from "./ingestion/ingestion-queue.service";
 import { ProjectMembershipGuard } from "./analytics/project-membership.guard";
+import {
+  ANALYTICS_INTENT_RESOLVER,
+  resolveOpenAiAnalyticsIntent,
+} from "./analytics/openai-intent";
 
 @Module({
   controllers: [
@@ -32,6 +36,10 @@ import { ProjectMembershipGuard } from "./analytics/project-membership.guard";
     ProjectApiKeyGuard,
     IngestionQueueService,
     ProjectMembershipGuard,
+    {
+      provide: ANALYTICS_INTENT_RESOLVER,
+      useValue: resolveOpenAiAnalyticsIntent,
+    },
   ],
 })
 export class AppModule {}

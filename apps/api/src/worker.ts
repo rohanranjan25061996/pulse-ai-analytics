@@ -7,6 +7,7 @@ import {
   processIngestEvent,
   type AnalyticsIngestJob,
 } from "./ingestion/event-processor";
+import { REALTIME_CHANNEL } from "./realtime.constants";
 
 dotenv.config({ path: "../../.env" });
 
@@ -30,7 +31,27 @@ async function main() {
       if (job.name !== "ingest") {
         throw new Error(`Unknown analytics job type: ${job.name}`);
       }
-      await processIngestEvent(prisma, job.data as AnalyticsIngestJob);
+      const { projectId, event } = job.data as AnalyticsIngestJob;
+      const inserted = await processIngestEvent(prisma, { projectId, event });
+      if (inserted) {
+        try {
+          await redis.publish(REALTIME_CHANNEL, JSON.stringify({
+            projectId,
+            eventId: event.eventId,
+            eventName: event.eventName,
+            occurredAt: event.occurredAt,
+            userId: event.userId ?? event.anonymousId ?? null,
+            sessionId: event.sessionId ?? null,
+            platform: event.platform ?? null,
+            browser: event.browser ?? null,
+            deviceType: event.deviceType ?? null,
+            country: event.country ?? null,
+            properties: event.properties,
+          }));
+        } catch (error) {
+          console.error("Persisted event could not be published to realtime subscribers", error);
+        }
+      }
     },
     { connection: redis, concurrency: 8 },
   );

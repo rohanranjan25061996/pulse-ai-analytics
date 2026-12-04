@@ -95,6 +95,7 @@ model Project {
   apiKeys         ProjectApiKey[]
   dailyAggregates AnalyticsDailyAggregate[]
   dailyVisitors   DailyVisitor[]
+  savedFunnels    SavedFunnel[]
 
   @@unique([organizationId, slug])
   @@index([organizationId])
@@ -107,6 +108,11 @@ model AnalyticsEvent {
   eventName      String
   anonymousId    String?
   userId         String?
+  sessionId      String?
+  platform       String?
+  browser        String?
+  deviceType     String?
+  country        String?
   occurredAt     DateTime
   properties     Json
   receivedAt     DateTime @default(now())
@@ -130,6 +136,18 @@ model ProjectApiKey {
   project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([projectId, revokedAt])
+}
+
+model SavedFunnel {
+  id        String   @id @default(cuid())
+  projectId String
+  name      String
+  steps     String[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
 }
 
 model OrganizationInvitation {

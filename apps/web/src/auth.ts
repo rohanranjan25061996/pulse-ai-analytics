@@ -14,13 +14,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const userId = user.id;
       if (!userId) return false;
 
-      await prisma.$transaction((transaction) =>
-        ensurePersonalOrganization(transaction, {
-          id: userId,
-          name: user.name,
-          email: user.email,
-        }),
-      );
+      const persistedUser = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, name: true, email: true },
+      });
+      if (persistedUser) {
+        await prisma.$transaction((transaction) =>
+          ensurePersonalOrganization(transaction, persistedUser),
+        );
+      }
       return true;
     },
     session({ session, user }) {
@@ -28,6 +30,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         session.user.id = user.id;
       }
       return session;
+    },
+  },
+  events: {
+    async createUser({ user }) {
+      const userId = user.id;
+      if (!userId) throw new Error("Cannot provision a workspace without a persisted user ID.");
+      await prisma.$transaction((transaction) =>
+        ensurePersonalOrganization(transaction, {
+          id: userId,
+          name: user.name,
+          email: user.email,
+        }),
+      );
     },
   },
 });

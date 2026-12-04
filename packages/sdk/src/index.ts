@@ -3,6 +3,11 @@ export interface PulseEvent {
   eventName: string;
   anonymousId?: string;
   userId?: string;
+  sessionId?: string;
+  platform?: "web" | "ios" | "android" | "server";
+  browser?: string;
+  deviceType?: string;
+  country?: string;
   occurredAt?: string;
   properties?: Record<string, unknown>;
 }

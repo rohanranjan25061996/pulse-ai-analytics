@@ -118,6 +118,20 @@ export class OrganizationsController {
     });
   }
 
+  @Get(":organizationId/members")
+  @UseGuards(OrganizationMembershipGuard)
+  listMembers(@Param("organizationId") organizationId: string) {
+    return this.prisma.membership.findMany({
+      where: { organizationId },
+      select: {
+        role: true,
+        createdAt: true,
+        user: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: [{ role: "asc" }, { createdAt: "asc" }],
+    });
+  }
+
   @Delete(":organizationId")
   @SetMetadata("membershipRoles", [MembershipRole.OWNER])
   @UseGuards(OrganizationMembershipGuard)

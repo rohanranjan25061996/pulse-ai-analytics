@@ -1,5 +1,6 @@
 import {
   IsDateString,
+  IsIn,
   IsObject,
   IsOptional,
   IsString,
@@ -29,6 +30,29 @@ export class IngestEventDto {
   @IsString()
   @MaxLength(128)
   userId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  sessionId?: string;
+
+  @IsOptional()
+  @IsIn(["web", "ios", "android", "server"])
+  platform?: "web" | "ios" | "android" | "server";
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  browser?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  deviceType?: string;
+
+  @IsOptional()
+  @Matches(/^[A-Z]{2}$/)
+  country?: string;
 
   @IsObject()
   properties!: Record<string, unknown>;

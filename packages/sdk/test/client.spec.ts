@@ -23,13 +23,30 @@ describe("PulseClient", () => {
       eventId: "9f1d187c-4c93-4e31-b469-dd46b6256a8d",
       eventName: "page_view",
       anonymousId: "visitor-1",
+      sessionId: "session-1",
+      platform: "web",
+      browser: "Firefox",
+      deviceType: "desktop",
+      country: "IN",
     });
-    const payload = JSON.parse(String(requestInit?.body)) as { eventId: string };
+    const payload = JSON.parse(String(requestInit?.body)) as {
+      eventId: string;
+      sessionId: string;
+      platform: string;
+      browser: string;
+      deviceType: string;
+      country: string;
+    };
     const headers = new Headers(requestInit?.headers);
 
     assert.equal(requestUrl, "http://localhost:4000/ingest/events");
     assert.equal(headers.get("authorization"), "Bearer pulse_ingest_example");
     assert.equal(payload.eventId, "9f1d187c-4c93-4e31-b469-dd46b6256a8d");
+    assert.equal(payload.sessionId, "session-1");
+    assert.equal(payload.platform, "web");
+    assert.equal(payload.browser, "Firefox");
+    assert.equal(payload.deviceType, "desktop");
+    assert.equal(payload.country, "IN");
     assert.equal(headers.get("idempotency-key"), payload.eventId);
     assert.equal(result.accepted, true);
 

@@ -30,7 +30,7 @@ export async function processIngestEvent(
   const revenue = event.properties.revenue;
   const revenueValue = typeof revenue === "number" ? revenue : 0;
 
-  await prisma.$transaction(async (transaction) => {
+  return prisma.$transaction(async (transaction) => {
     const insertedEvent = await transaction.analyticsEvent.createMany({
       data: [
         {
@@ -39,6 +39,11 @@ export async function processIngestEvent(
           eventName: event.eventName,
           anonymousId: event.anonymousId,
           userId: event.userId,
+          sessionId: event.sessionId,
+          platform: event.platform,
+          browser: event.browser,
+          deviceType: event.deviceType,
+          country: event.country,
           occurredAt,
           properties: event.properties as Prisma.InputJsonValue,
         },
@@ -46,7 +51,7 @@ export async function processIngestEvent(
       skipDuplicates: true,
     });
 
-    if (insertedEvent.count === 0) return;
+    if (insertedEvent.count === 0) return false;
 
     const newVisitor =
       identityHash &&
@@ -72,5 +77,6 @@ export async function processIngestEvent(
         revenue: { increment: revenueValue },
       },
     });
+    return true;
   });
 }

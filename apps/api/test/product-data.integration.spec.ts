@@ -11,6 +11,7 @@ import { ANALYTICS_QUEUE } from "../src/ingestion/ingestion-queue.service";
 import { processIngestEvent } from "../src/ingestion/event-processor";
 import type { IngestEventDto } from "../src/ingestion/ingest-event.dto";
 import { PrismaService } from "../src/prisma.service";
+import { RealtimeGateway } from "../src/realtime.gateway";
 
 const enabled = process.env.MILESTONE2_INTEGRATION_TESTS === "1";
 
@@ -81,13 +82,34 @@ describe("Milestone 2 product data integration", { skip: !enabled }, () => {
 
       assert.equal(await guard.canActivate(contextFor(ownerRequest)), true);
       await assert.rejects(() => guard.canActivate(contextFor(strangerRequest)));
+      const realtimeGateway = new RealtimeGateway(prisma as unknown as PrismaService);
+      const ownerSocket = {
+        data: { userId },
+        join: async () => undefined,
+        leave: async () => undefined,
+      } as never;
+      const strangerSocket = {
+        data: { userId: strangerId },
+        join: async () => undefined,
+        leave: async () => undefined,
+      } as never;
+      assert.deepEqual(await realtimeGateway.subscribeProject(ownerSocket, projectId), { ok: true });
+      assert.deepEqual(await realtimeGateway.subscribeProject(strangerSocket, projectId), {
+        ok: false,
+        message: "Project access denied",
+      });
 
       const eventId = randomUUID();
       const event: IngestEventDto = {
         eventId,
         eventName: "signup_completed",
-        occurredAt: new Date().toISOString(),
+        occurredAt: new Date(Date.now() - 2_000).toISOString(),
         anonymousId: "visitor-integration-test",
+        sessionId: "session-integration-test",
+        platform: "web",
+        browser: "Firefox",
+        deviceType: "desktop",
+        country: "IN",
         properties: { revenue: 19.5 },
       };
 
@@ -121,15 +143,30 @@ describe("Milestone 2 product data integration", { skip: !enabled }, () => {
           ...event,
           eventId: randomUUID(),
           eventName: "page_view",
+          occurredAt: new Date(Date.parse(event.occurredAt) + 1_000).toISOString(),
           properties: {},
         },
       });
       await completion;
 
-      const [storedEvents, aggregate, overview] = await Promise.all([
+      const analytics = new AnalyticsController(prisma as unknown as PrismaService);
+      const ownerAuthRequest = { authUser: { id: userId, email: `${userId}@example.com` } } as never;
+      const funnel = await analytics.saveFunnel(projectId, {
+        name: "Signup journey",
+        steps: ["signup_completed", "page_view"],
+      }, ownerAuthRequest);
+      const [storedEvents, aggregate, overview, eventExplorer, eventDetail, users, userDetail, realtime, retention, funnelResults, signupSegment] = await Promise.all([
         prisma.analyticsEvent.count({ where: { projectId } }),
         prisma.analyticsDailyAggregate.findFirst({ where: { projectId } }),
-        new AnalyticsController(prisma as unknown as PrismaService).getProjectOverview(projectId),
+        analytics.getProjectOverview(projectId),
+        analytics.getProjectEvents(projectId),
+        analytics.getProjectEventDetail(projectId, "signup_completed"),
+        analytics.getProjectUsers(projectId),
+        analytics.getProjectUserDetail(projectId, "visitor-integration-test"),
+        analytics.getProjectRealtime(projectId),
+        analytics.getProjectRetention(projectId),
+        analytics.getFunnelResults(projectId, funnel.id),
+        analytics.getProjectUsers(projectId, "7d", undefined, undefined, "", "signup-no-purchase"),
       ]);
       assert.equal(storedEvents, 2);
       assert.equal(aggregate?.events, 2);
@@ -139,6 +176,40 @@ describe("Milestone 2 product data integration", { skip: !enabled }, () => {
       assert.equal(overview.dataMode, "live");
       assert.equal(overview.metrics.find(({ id }) => id === "events")?.value, 2);
       assert.equal(overview.metrics.find(({ id }) => id === "visitors")?.value, 1);
+      assert.equal(overview.metrics.find(({ id }) => id === "new-users")?.value, 1);
+      assert.equal(overview.userActivity.newUsers, 1);
+      assert.equal(overview.topEvents.find(({ eventName }) => eventName === "signup_completed")?.occurrences, 1);
+      assert.equal(overview.series.reduce((sum, point) => sum + point.newUsers, 0), 1);
+      assert.equal(eventExplorer.totalEventTypes, 2);
+      assert.equal(eventExplorer.totalOccurrences, 2);
+      assert.equal(eventDetail.occurrences, 1);
+      assert.equal(eventDetail.properties.find(({ name }) => name === "revenue")?.occurrences, 1);
+      assert.equal(eventDetail.breakdowns.platform[0]?.value, "web");
+      assert.equal(eventDetail.breakdowns.country[0]?.value, "IN");
+      assert.equal(eventDetail.trend.reduce((sum, point) => sum + point.occurrences, 0), 1);
+      assert.equal(users.totalUsers, 1);
+      assert.equal(users.activeUsers, 1);
+      assert.equal(users.users[0]?.userId, "visitor-integration-test");
+      assert.equal(userDetail.totalEvents, 2);
+      assert.equal(userDetail.sessions, 1);
+      assert.equal(userDetail.revenue, 19.5);
+      assert.deepEqual(userDetail.countries, ["IN"]);
+      assert.equal(userDetail.recentEvents.length, 2);
+      assert.equal(realtime.events.length, 2);
+      assert.equal(realtime.events[0]?.platform, "web");
+      assert.equal(realtime.activeSessions, 1);
+      assert.equal(realtime.signupsToday, 1);
+      assert.equal(realtime.sessionsAvailable, true);
+      assert.equal(retention.length, 1);
+      assert.equal(retention[0]?.users, 1);
+      assert.equal(funnelResults.steps[0]?.users, 1);
+      assert.equal(funnelResults.steps[1]?.users, 1);
+      assert.equal(funnelResults.overallConversionRate, 100);
+      assert.equal(signupSegment.users.length, 1);
+
+      const hourlyOverview = await analytics.getProjectOverview(projectId, "24h");
+      assert.equal(hourlyOverview.metrics.find(({ id }) => id === "events")?.value, 2);
+      assert.ok(hourlyOverview.series.length >= 24 && hourlyOverview.series.length <= 25);
     } finally {
       await worker.close();
       await queue.obliterate({ force: true });
