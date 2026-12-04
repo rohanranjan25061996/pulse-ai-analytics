@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Activity, ArrowDownRight, ArrowUpRight, Bell, CalendarDays, ChevronDown,
   Command, Download, LayoutDashboard, LifeBuoy, Search, Settings2, Sparkles,
@@ -81,6 +82,11 @@ import {
   type NotificationPreferences,
 } from "@/lib/analytics";
 
+const GeographyMap = dynamic(() => import("./geography-map"), {
+  ssr: false,
+  loading: () => <div className="geography-map-loading" role="status">Loading interactive map…</div>,
+});
+
 const fallback: AnalyticsOverview = {
   dataMode: "demo",
   updatedAt: "2026-12-04T00:00:00.000Z",
@@ -153,10 +159,40 @@ function getCountryDisplayName(countryCode: string) {
     : normalizedCode;
 }
 
+type IpLocation = {
+  countryCode: string;
+  latitude: number;
+  longitude: number;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function getCurrentIpLocation(signal: AbortSignal): Promise<IpLocation> {
+  const response = await fetch("https://ipapi.co/json/", { cache: "no-store", signal });
+  if (!response.ok) throw new Error(`Location lookup failed (HTTP ${response.status})`);
+  const data: unknown = await response.json();
+  if (!isRecord(data)) throw new Error("Location lookup returned invalid data");
+
+  const result = data;
+  const countryCode = typeof result.country_code === "string" ? result.country_code.toUpperCase() : "";
+  const latitude = typeof result.latitude === "number" ? result.latitude : Number.NaN;
+  const longitude = typeof result.longitude === "number" ? result.longitude : Number.NaN;
+  if (!/^[A-Z]{2}$/.test(countryCode) || !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+    throw new Error("Location lookup did not return a valid country and map position");
+  }
+  return { countryCode, latitude, longitude };
+}
+
 function GeographyExplorerView({ projectId }: { projectId: string }) {
   const [countries, setCountries] = useState<CountryActivity[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [currentLocation, setCurrentLocation] = useState<IpLocation | null>(null);
+  const [locationLoading, setLocationLoading] = useState(true);
+  const [locationError, setLocationError] = useState("");
+  const [locationAttempt, setLocationAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -171,18 +207,180 @@ function GeographyExplorerView({ projectId }: { projectId: string }) {
     return () => { active = false; };
   }, [projectId]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      setLocationError("Location lookup timed out. Check your connection and retry.");
+      setLocationLoading(false);
+      controller.abort();
+    }, 10_000);
+    getCurrentIpLocation(controller.signal)
+      .then(setCurrentLocation)
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) {
+          setLocationError(cause instanceof Error ? cause.message : "Unable to detect your approximate country");
+        }
+      })
+      .finally(() => {
+        window.clearTimeout(timeout);
+        if (!controller.signal.aborted) setLocationLoading(false);
+      });
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [locationAttempt]);
+
   const rankedCountries = [...countries].sort((left, right) => right.occurrences - left.occurrences);
   const maximum = Math.max(1, ...rankedCountries.map(({ occurrences }) => occurrences));
+  const currentCountry = currentLocation ? getCountryDisplayName(currentLocation.countryCode) : null;
   return <>
-    <section className="page-heading explorer-page-heading"><div><div className="eyebrow"><span className="status-dot" /> CAPTURED COUNTRY DATA</div><h1>Geography</h1><p>Country activity is shown only when your events include an ISO country code.</p></div></section>
+    <section className="page-heading explorer-page-heading"><div><div className="eyebrow"><span className="status-dot" /> YOUR APPROXIMATE LOCATION</div><h1>Geography</h1><p>{currentCountry ? `Your current country is ${currentCountry}.` : "Detecting your current country from your IP address…"}</p><p className="geography-privacy-note">Approximate IP lookup uses <a href="https://ipapi.co/" target="_blank" rel="noreferrer">ipapi.co</a>, which receives your IP address. It is not GPS and is separate from project event data.</p></div></section>
     {error && <p className="projects-error" role="alert">{error}</p>}
     <section className="panel geography-panel" aria-busy={loading}>
-      <div className="panel-heading"><div><h2>Activity by country</h2><p>{countries.length ? `${countries.length} countries captured` : "Country is optional event context."}</p></div><Globe2 size={18} /></div>
+      <div className="panel-heading"><div><h2>{currentCountry ?? "Current location"}</h2><p>{locationLoading ? "Detecting approximate IP location…" : currentCountry ? "Approximate location from your network IP" : "Current country could not be detected"}</p></div>{currentCountry && <span className="country-code">{currentLocation?.countryCode}</span>}</div>
+      {locationError && <p className="projects-error location-error" role="alert">{locationError} <button type="button" className="text-button" onClick={() => { setLocationLoading(true); setLocationError(""); setLocationAttempt((attempt) => attempt + 1); }}>Retry</button></p>}
+      <div className="geography-map"><GeographyMap latitude={currentLocation?.latitude ?? null} longitude={currentLocation?.longitude ?? null} countryName={currentCountry} /></div>
+      <p className="settings-hint geography-map-attribution">Map tiles © OpenStreetMap contributors.</p>
+      <div className="country-activity-heading"><div><h3>Project activity by country</h3><p>Based only on country codes included in your project events.</p></div></div>
       {!loading && countries.length === 0 && <p className="explorer-empty">No country context has been captured yet. Send an ISO 3166-1 alpha-2 country code with your events.</p>}
       {rankedCountries.length > 0 && <div className="country-rankings">{rankedCountries.map((country) => <div className="country-ranking" key={country.country}><span className="country-code">{country.country.toUpperCase()}</span><strong>{getCountryDisplayName(country.country)}</strong><span className="country-events">{country.occurrences.toLocaleString()} events</span><small>{country.users.toLocaleString()} users</small><i><b style={{ width: `${Math.max(3, (country.occurrences / maximum) * 100)}%` }} /></i></div>)}</div>}
-      <p className="settings-hint">Country counts come from event context supplied by your source. Pulse does not store raw IP addresses or infer location.</p>
     </section>
   </>;
+}
+
+function FunnelEventSelect({
+  step,
+  index,
+  eventNames,
+  disabled,
+  onChange,
+}: {
+  step: string;
+  index: number;
+  eventNames: string[];
+  disabled: boolean;
+  onChange: (eventName: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const observedEvents = eventNames;
+  const suggestedEvents = useMemo(
+    () => recommendedEventNames.filter((eventName) => !observedEvents.includes(eventName)),
+    [observedEvents],
+  );
+  const eventIsUnobserved = step && !observedEvents.includes(step) && !recommendedEventNameSet.has(step);
+  const options = useMemo(
+    () => [...(eventIsUnobserved ? [step] : []), ...observedEvents, ...suggestedEvents],
+    [eventIsUnobserved, observedEvents, step, suggestedEvents],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("mousedown", closeOnOutsideClick);
+    const selectedIndex = Math.max(0, options.indexOf(step));
+    optionRefs.current[selectedIndex]?.focus();
+    return () => document.removeEventListener("mousedown", closeOnOutsideClick);
+  }, [open, options, step]);
+
+  function focusOption(currentIndex: number, direction: -1 | 1) {
+    const nextIndex = (currentIndex + direction + options.length) % options.length;
+    optionRefs.current[nextIndex]?.focus();
+  }
+
+  function renderOption(eventName: string, optionIndex: number) {
+    return (
+      <button
+        key={`${optionIndex}-${eventName}`}
+        type="button"
+        role="option"
+        aria-selected={step === eventName}
+        className="funnel-event-option"
+        ref={(element) => { optionRefs.current[optionIndex] = element; }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            focusOption(optionIndex, event.key === "ArrowDown" ? 1 : -1);
+          } else if (event.key === "Escape") {
+            setOpen(false);
+            triggerRef.current?.focus();
+          } else if (event.key === "Home" || event.key === "End") {
+            event.preventDefault();
+            optionRefs.current[event.key === "Home" ? 0 : options.length - 1]?.focus();
+          }
+        }}
+        onClick={() => { onChange(eventName); setOpen(false); triggerRef.current?.focus(); }}
+      >
+        {eventName}{step === eventName && <Check size={14} />}
+      </button>
+    );
+  }
+
+  return (
+    <div className="funnel-event-picker" ref={rootRef}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="funnel-event-trigger"
+        aria-label={`Funnel step ${index + 1}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? `funnel-event-listbox-${index}` : undefined}
+        disabled={disabled}
+        onClick={() => setOpen((isOpen) => !isOpen)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            setOpen(true);
+          } else if (event.key === "Escape" && open) {
+            event.preventDefault();
+            setOpen(false);
+          }
+        }}
+      >
+        <span className={step ? "funnel-event-value" : "funnel-event-placeholder"}>
+          {step || "Choose event…"}
+        </span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </button>
+      {open && (
+        <div id={`funnel-event-listbox-${index}`} className="funnel-event-menu" role="listbox" aria-label={`Events for funnel step ${index + 1}`} onBlur={(event) => {
+          const nextTarget = event.relatedTarget;
+          if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) setOpen(false);
+        }}>
+          {eventIsUnobserved && (
+            <div className="funnel-event-group" role="group" aria-label="Saved event not recently observed">
+              <span className="funnel-event-group-label">Saved event · not recently observed</span>
+              {renderOption(step, 0)}
+            </div>
+          )}
+          {observedEvents.length > 0 && (
+            <div className="funnel-event-group" role="group" aria-label="Observed events">
+              <span className="funnel-event-group-label">Observed events</span>
+              {observedEvents.map((eventName, optionIndex) => {
+                const refIndex = (eventIsUnobserved ? 1 : 0) + optionIndex;
+                return renderOption(eventName, refIndex);
+              })}
+            </div>
+          )}
+          {suggestedEvents.length > 0 && (
+            <div className="funnel-event-group" role="group" aria-label="Suggested events">
+              <span className="funnel-event-group-label">Suggested events · track these first</span>
+              {suggestedEvents.map((eventName, optionIndex) => {
+                const refIndex = (eventIsUnobserved ? 1 : 0) + observedEvents.length + optionIndex;
+                return renderOption(eventName, refIndex);
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function SavedReportsView({
@@ -1213,11 +1411,7 @@ function FunnelExplorerView({ projectId, canManage }: { projectId: string; canMa
       <article className="panel"><div className="panel-heading"><div><h2>Funnel builder</h2><p>Select ordered events to measure progression.</p></div></div>
         <form className="funnel-form" onSubmit={save}>
           <label className="settings-field"><span>Funnel name</span><input value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={100} required disabled={!canManage} /></label>
-          <div className="funnel-step-list">{steps.map((step, index) => {
-            const suggestedEvents = recommendedEventNames.filter((eventName) => !eventNames.includes(eventName));
-            const eventIsUnobserved = step && !eventNames.includes(step) && !recommendedEventNameSet.has(step);
-            return <label className="funnel-step" key={index}><span className="funnel-step-number">{index + 1}</span><select required aria-label={`Funnel step ${index + 1}`} value={step} onChange={(event) => setSteps((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} disabled={!canManage}><option value="">Choose event…</option>{eventIsUnobserved && <option value={step}>{step} (not recently observed)</option>}{eventNames.length > 0 && <optgroup label="Observed events">{eventNames.map((eventName) => <option key={eventName} value={eventName}>{eventName}</option>)}</optgroup>}{suggestedEvents.length > 0 && <optgroup label="Suggested events — track these first">{suggestedEvents.map((eventName) => <option key={eventName} value={eventName}>{eventName}</option>)}</optgroup>}</select><ChevronDown className="funnel-select-chevron" size={14} aria-hidden="true" />{index < steps.length - 1 && <span className="funnel-arrow">↓</span>}</label>;
-          })}</div>
+          <div className="funnel-step-list">{steps.map((step, index) => <div className="funnel-step" key={index}><span className="funnel-step-number">{index + 1}</span><FunnelEventSelect step={step} index={index} eventNames={eventNames} disabled={!canManage} onChange={(eventName) => setSteps((current) => current.map((item, itemIndex) => itemIndex === index ? eventName : item))} />{index < steps.length - 1 && <span className="funnel-arrow">↓</span>}</div>)}</div>
           {!eventNames.length && <p className="settings-hint funnel-empty-events">No events observed yet. Choose a suggested event above, then send it from your application.</p>}
           {steps.length < 10 && <button className="text-button" type="button" disabled={!canManage} onClick={() => setSteps((current) => [...current, ""])}><Plus size={14} /> Add step</button>}
           {steps.length > 2 && <button className="text-button" type="button" disabled={!canManage} onClick={() => setSteps((current) => current.slice(0, -1))}><X size={14} /> Remove last step</button>}
@@ -1678,7 +1872,7 @@ export default function Dashboard({
     </aside>
 
     <main className="main-content">
-      <header className="topbar"><div className="breadcrumbs">Workspace <span>/</span> <strong>{selectedTab}</strong></div><div className="top-actions"><button className="icon-button" aria-label="Search"><Search size={17} /></button><button className="icon-button notification" aria-label="Notifications"><Bell size={17} /><i /></button><div className="top-divider" /><button className="help-button"><CircleHelp size={16} /> Help</button></div></header>
+      <header className="topbar"><div className="breadcrumbs">Workspace <span>/</span> <strong>{selectedTab}</strong></div><div className="top-actions"><button className="icon-button" aria-label="Search"><Search size={17} /></button><button className="icon-button notification" aria-label="Notifications"><Bell size={17} /><i /></button><div className="top-divider" /><button className="help-button" type="button" aria-haspopup="dialog" onClick={() => setUtilityDialog("help")}><CircleHelp size={16} /> Help</button></div></header>
       <div className="page-content">
         {selectedTab === "Overview" ? (
           <>

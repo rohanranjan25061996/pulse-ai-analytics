@@ -316,9 +316,10 @@
 .segment-builder,.report-builder{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:end;gap:12px;margin:12px 0;padding:16px}.segment-builder .settings-field,.report-builder .settings-field{margin:0}.saved-segment-chip{display:flex;align-items:center;gap:6px;padding:5px 8px;border:1px solid var(--line);border-radius:999px;color:#686e7d;font-size:10px}.saved-segment-chip button{display:grid;place-items:center;padding:0;border:0;background:transparent;color:#9298a6}
 .table-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;color:#858b9a;font-size:10px}.table-pagination>div{display:flex;gap:7px}.table-pagination .secondary-button{height:30px}
 .report-results{margin-top:16px}.report-results pre{max-height:420px;overflow:auto;padding:14px;border:1px solid var(--line);border-radius:8px;background:#fafbfe;color:#596071;font-size:10px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
-.geography-panel{margin-bottom:18px}.geography-map{margin-top:16px;border:1px solid #e8edf5;border-radius:14px;overflow:hidden}.geography-map svg{display:block;width:100%;height:auto;min-height:240px;background:#edf5fb}.map-ocean{fill:#edf5fb}.map-grid{stroke:#dbe7f0;stroke-width:1;stroke-dasharray:3 5}.map-land{fill:#d7e5df;stroke:#c3d6ce;stroke-width:1.2}.map-activity-dot{fill:#705ff4;fill-opacity:.74;stroke:#fff;stroke-width:2;cursor:help;transition:r .15s,fill-opacity .15s}.map-activity-dot:hover{fill-opacity:1}.country-rankings{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:9px;margin-top:16px}.country-ranking{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:5px 8px;padding:10px;border:1px solid #eef0f5;border-radius:8px}.country-ranking strong{font-size:10px}.country-ranking span,.country-ranking small{font-size:9px;color:#858b9a}.country-ranking small{text-align:right}.country-ranking i{grid-column:1/-1;height:4px;overflow:hidden;border-radius:999px;background:#f0effa}.country-ranking i b{display:block;height:100%;border-radius:inherit;background:#7566f4}
+.geography-panel{margin-bottom:18px}.geography-map{margin-top:16px;border:1px solid #e8edf5;border-radius:14px;overflow:hidden}.geography-leaflet-map,.geography-map-loading{display:block;width:100%;height:440px;background:#edf5fb}.geography-map-loading{display:grid;place-items:center;color:#858b9a;font-size:11px}.country-activity-heading{margin-top:20px;padding-top:16px;border-top:1px solid #f0f1f5}.country-activity-heading h3{margin:0 0 4px;color:#505567;font-size:11px}.country-activity-heading p{margin:0;color:#9298a6;font-size:9px}.geography-privacy-note{margin-top:8px!important;color:#83899a!important;font-size:10px!important;line-height:1.55}.geography-privacy-note a,.geography-map-attribution a{color:#6254dd}.geography-map-attribution{margin-top:6px}
+.country-rankings{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:9px;margin-top:16px}.country-ranking{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:5px 8px;padding:10px;border:1px solid #eef0f5;border-radius:8px}.country-ranking strong{font-size:10px}.country-ranking span,.country-ranking small{font-size:9px;color:#858b9a}.country-ranking small{text-align:right}.country-ranking i{grid-column:1/-1;height:4px;overflow:hidden;border-radius:999px;background:#f0effa}.country-ranking i b{display:block;height:100%;border-radius:inherit;background:#7566f4}
 .settings-section-content .settings-list-row select{max-width:118px;height:29px;border:1px solid var(--line);border-radius:6px;background:#fff;color:#5f6575;font:10px 'DM Sans',sans-serif}.danger-button{color:#d66b66!important}.preference-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 0;border-bottom:1px solid #f0f1f5;color:#656b7b;font-size:11px}.preference-row input{accent-color:var(--purple);width:16px;height:16px}.audit-row time{color:#969baa;font-size:9px;white-space:nowrap}
-@media(max-width:600px){.table-pagination{align-items:flex-start;flex-direction:column}.country-rankings{grid-template-columns:1fr}.geography-map svg{min-height:180px}.audit-row{align-items:flex-start}.audit-row time{white-space:normal}}
+@media(max-width:600px){.table-pagination{align-items:flex-start;flex-direction:column}.country-rankings{grid-template-columns:1fr}.geography-leaflet-map,.geography-map-loading{height:340px}.audit-row{align-items:flex-start}.audit-row time{white-space:normal}}
 .select-field{position:relative}
 .select-field select{appearance:none;padding-right:32px!important;cursor:pointer}
 .select-field svg{position:absolute;right:11px;bottom:12px;color:#858b9a;pointer-events:none}
@@ -333,3 +334,22 @@
 .country-ranking .country-events{text-align:right}
 .country-code{display:inline-flex;align-items:center;justify-content:center;min-height:22px;border-radius:5px;background:#f1efff;color:#6254dd!important;font-weight:700}
 @media(max-width:600px){.code-block pre{height:240px}}
+.funnel-event-picker{position:relative;z-index:1;min-width:0}
+.funnel-step:focus-within .funnel-event-picker,.funnel-event-picker:has(.funnel-event-menu){z-index:10}
+.funnel-event-trigger{display:flex;width:100%;height:38px;align-items:center;justify-content:space-between;gap:10px;padding:0 12px;border:1px solid #e2e3ec;border-radius:8px;background:#fff;color:#464a5a;text-align:left;font:500 11px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;transition:border-color .15s,box-shadow .15s}
+.funnel-event-trigger:hover{border-color:#c5bfff}
+.funnel-event-trigger:focus-visible{outline:2px solid #b9b0ff;outline-offset:1px;border-color:#9385ff}
+.funnel-event-trigger>svg{flex:none;color:#858b9a}
+.funnel-event-placeholder{color:#8e93a2}
+.funnel-event-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.funnel-event-menu{position:absolute;top:calc(100% + 6px);right:0;left:0;z-index:20;max-height:300px;overflow-y:auto;padding:6px;border:1px solid #e6e7ef;border-radius:10px;background:#fff;box-shadow:0 12px 30px #20233420;overscroll-behavior:contain}
+.funnel-event-group+.funnel-event-group{margin-top:5px;padding-top:5px;border-top:1px solid #f0f1f5}
+.funnel-event-group-label{display:block;padding:7px 9px 5px;color:#858b9a;font-size:9px;font-weight:700;letter-spacing:.25px}
+.funnel-event-option{display:flex;width:100%;min-height:34px;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border:0;border-radius:6px;background:transparent;color:#4f5464;text-align:left;font:500 11px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.funnel-event-option:hover,.funnel-event-option:focus-visible{outline:none;background:#f4f2ff;color:#5d50d7}
+.funnel-event-option[aria-selected="true"]{color:#5d50d7;font-weight:700}
+.funnel-event-option svg{flex:none}
+.help-button{cursor:pointer}
+.help-button:hover{color:#5f50df}
+.location-error{margin:12px 0 0}
+.location-error .text-button{display:inline-flex;margin-left:5px}
