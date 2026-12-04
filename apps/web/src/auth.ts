@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { ensurePersonalOrganization } from "@/lib/personal-organization";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
+  trustHost: true,
   adapter: PrismaAdapter(prisma),
   providers: [GitHub],
   session: { strategy: "database" },

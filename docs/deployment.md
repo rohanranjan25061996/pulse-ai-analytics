@@ -9,11 +9,10 @@ Create one Railway project with PostgreSQL and Redis, then add two application s
 1. **API**: set the service root directory to the repository root (`/`) so Railway can see the npm workspace manifests and root `Dockerfile`. Keep the Dockerfile's default start command. Set the health check path to `/health`. Set a pre-deploy command to `npm run db:migrate:deploy --workspace=@pulse/api`. If using Railpack instead of the Dockerfile, set the start command to `npm start` from the repository root; the root package script delegates to `@pulse/api`.
 2. **Worker**: use the same source, root directory, and Dockerfile. Override the start command to `node apps/api/dist/worker.js`. Do not deploy the worker until the API's migration step has succeeded.
 
-Set these variables on both Railway application services:
+Set these variables on the Railway API and worker services:
 
 - `DATABASE_URL`: Railway's private PostgreSQL connection URL.
 - `REDIS_URL`: Railway's private Redis connection URL.
-- `WEB_ORIGIN`: the exact production Vercel origin, including `https://` and no trailing slash.
 - `NODE_ENV=production`
 
 Railway supplies `PORT` to the API. The application binds to it and keeps `API_PORT` as the local-development fallback. After the worker is healthy, check the API's `/health/ready` endpoint; `/health` is intentionally used for the API service liveness check because readiness also depends on the worker heartbeat.
@@ -24,13 +23,14 @@ Import the same GitHub repository as a separate Vercel project. Set the project 
 
 For Railway's `@pulse/web` service, keep the root directory `/`, set the Dockerfile path to `/Dockerfile.web`, and clear custom build and start commands so Railway uses the Dockerfile's build and `CMD`. The Dockerfile builds the app and verifies `.next/BUILD_ID` in the same image that runs `next start`. Make sure `NEXT_PUBLIC_API_URL` is set in the web service so Railway provides it during the Docker build.
 
-Set the following server-side Vercel environment variables for Production:
+Set these variables on the Railway `@pulse/web` service:
 
-- `DATABASE_URL`: a TLS-protected PostgreSQL connection URL reachable from Vercel. Do not use Railway's private-only hostname; the Next.js app's Auth.js adapter needs database access. Use a provider-supported pooler for serverless traffic where available.
-- `AUTH_SECRET`: a newly generated, strong production-only secret.
-- `AUTH_GITHUB_ID` and `AUTH_GITHUB_SECRET`: production GitHub OAuth app credentials.
-- `AUTH_URL`: the exact production Vercel origin, if required by the Auth.js deployment configuration.
+- `DATABASE_URL`: reference the same PostgreSQL service used by the API.
+- `AUTH_SECRET`: a strong production-only secret.
+- `AUTH_GITHUB_ID` and `AUTH_GITHUB_SECRET`: GitHub OAuth app credentials.
+- `AUTH_URL`: the exact public Railway web origin, e.g. `https://pulseweb-production-7d2c83a2.up.railway.app`; never set this to localhost.
 - `NEXT_PUBLIC_API_URL`: the public HTTPS API origin. This value is embedded in the web build, so redeploy after changing it.
+- The Auth.js configuration trusts the Railway proxy host headers. Set the API's `WEB_ORIGIN` to this same exact web origin.
 
 Set the GitHub OAuth callback URL to `https://<production-web-domain>/api/auth/callback/github`. Do not reuse local OAuth credentials or commit any production secret. If Vercel's database URL is distinct from Railway's private URL, use the same database and schema through its supported public TLS endpoint or a managed connection pooler.
 
