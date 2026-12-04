@@ -33,9 +33,9 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
+      DATABASE_URL: postgresql://pulse:pulse@localhost:5432/pulse?schema=public
       REDIS_URL: redis://localhost:6379
       MILESTONE2_INTEGRATION_TESTS: "1"
-      DATABASE_URL: postgresql://pulse:pulse_dev_password@localhost:5432/pulse?schema=public
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
