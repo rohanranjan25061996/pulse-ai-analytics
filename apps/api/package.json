@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "start": "node dist/main.js",
     "start:dev": "nest start --watch",
     "start:worker": "tsx src/worker.ts",
     "build": "nest build",

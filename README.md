@@ -99,6 +99,8 @@ npm run db:migrate:deploy
 
 ## Remaining production work
 
+See [Production deployment setup](./docs/deployment.md) for the Vercel and Railway configuration and rollout sequence.
+
 The local product now includes the workflows above. These capabilities still need production-grade integrations or further completion:
 
 - Notification preferences are stored, but email/in-app delivery channels are not integrated.
