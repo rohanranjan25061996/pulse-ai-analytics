@@ -180,6 +180,10 @@ describe("IngestionController", () => {
   it("accepts an already-persisted event without enqueueing it again", async () => {
     let enqueued = false;
     const prisma = {
+      eventSchema: {
+        findMany: async () => [],
+        findUnique: async () => null,
+      },
       analyticsEvent: { findUnique: async () => ({ id: "event-1" }) },
     } as unknown as PrismaService;
     const queue = {

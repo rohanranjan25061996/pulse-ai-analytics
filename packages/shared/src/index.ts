@@ -90,10 +90,35 @@ export interface UserSummary {
 
 export interface UserExplorerOverview {
   totalUsers: number;
+  totalMatchingUsers: number;
+  page: number;
+  pageSize: number;
   activeUsers: number;
   newUsers: number;
   returningUsers: number;
   users: UserSummary[];
+}
+
+export interface CountryActivity {
+  country: string;
+  occurrences: number;
+  users: number;
+}
+
+export interface SavedUserSegment {
+  id: string;
+  name: string;
+  criteria: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SavedReport {
+  id: string;
+  name: string;
+  config: { range: "24h" | "7d" | "30d" | "90d"; reportType: "overview" | "events" | "users" | "retention" };
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface UserDetail {

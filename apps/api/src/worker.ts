@@ -55,6 +55,16 @@ async function main() {
     },
     { connection: redis, concurrency: 8 },
   );
+  const writeHeartbeat = async () => {
+    try {
+      await redis.set("pulse:worker:heartbeat", new Date().toISOString(), "EX", 60);
+    } catch (error) {
+      console.error("Analytics worker heartbeat could not be published", error);
+    }
+  };
+  await writeHeartbeat();
+  const heartbeatTimer = setInterval(() => void writeHeartbeat(), 15_000);
+  heartbeatTimer.unref();
 
   worker.on("failed", (job, error) => {
     console.error(`Analytics job ${job?.id ?? "unknown"} failed: ${error.message}`);
@@ -68,6 +78,7 @@ async function main() {
   );
 
   const shutdown = async () => {
+    clearInterval(heartbeatTimer);
     await worker.close();
     await queue.close();
     await redis.quit();

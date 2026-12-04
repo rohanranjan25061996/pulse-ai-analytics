@@ -1,6 +1,7 @@
 export interface PulseEvent {
   eventId?: string;
   eventName: string;
+  schemaVersion?: number;
   anonymousId?: string;
   userId?: string;
   sessionId?: string;

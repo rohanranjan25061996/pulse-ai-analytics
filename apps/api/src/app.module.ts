@@ -18,6 +18,12 @@ import {
   ANALYTICS_INTENT_RESOLVER,
   resolveOpenAiAnalyticsIntent,
 } from "./analytics/openai-intent";
+import {
+  ProjectDataControlsController,
+  ProjectQueueOperationsController,
+  WorkspaceControlsController,
+} from "./workspace-controls.controller";
+import { EventSchemasController } from "./event-schemas.controller";
 
 @Module({
   controllers: [
@@ -27,6 +33,10 @@ import {
     OrganizationsController,
     InvitationsController,
     IngestionController,
+    WorkspaceControlsController,
+    ProjectDataControlsController,
+    ProjectQueueOperationsController,
+    EventSchemasController,
   ],
   providers: [
     RealtimeGateway,

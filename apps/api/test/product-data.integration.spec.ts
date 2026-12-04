@@ -12,6 +12,9 @@ import { processIngestEvent } from "../src/ingestion/event-processor";
 import type { IngestEventDto } from "../src/ingestion/ingest-event.dto";
 import { PrismaService } from "../src/prisma.service";
 import { RealtimeGateway } from "../src/realtime.gateway";
+import {
+  ProjectDataControlsController,
+} from "../src/workspace-controls.controller";
 
 const enabled = process.env.MILESTONE2_INTEGRATION_TESTS === "1";
 
@@ -151,11 +154,20 @@ describe("Milestone 2 product data integration", { skip: !enabled }, () => {
 
       const analytics = new AnalyticsController(prisma as unknown as PrismaService);
       const ownerAuthRequest = { authUser: { id: userId, email: `${userId}@example.com` } } as never;
+      const savedSegment = await analytics.createUserSegment(projectId, {
+        name: "Indian signups",
+        criteria: { eventName: "signup_completed", country: "IN", minEvents: 1 },
+      }, ownerAuthRequest);
+      const savedReport = await analytics.createReport(projectId, {
+        name: "Weekly overview",
+        range: "7d",
+        reportType: "overview",
+      }, ownerAuthRequest);
       const funnel = await analytics.saveFunnel(projectId, {
         name: "Signup journey",
         steps: ["signup_completed", "page_view"],
       }, ownerAuthRequest);
-      const [storedEvents, aggregate, overview, eventExplorer, eventDetail, users, userDetail, realtime, retention, funnelResults, signupSegment] = await Promise.all([
+      const [storedEvents, aggregate, overview, eventExplorer, eventDetail, users, userDetail, realtime, retention, funnelResults, signupSegment, customSegment, reportResult] = await Promise.all([
         prisma.analyticsEvent.count({ where: { projectId } }),
         prisma.analyticsDailyAggregate.findFirst({ where: { projectId } }),
         analytics.getProjectOverview(projectId),
@@ -167,6 +179,8 @@ describe("Milestone 2 product data integration", { skip: !enabled }, () => {
         analytics.getProjectRetention(projectId),
         analytics.getFunnelResults(projectId, funnel.id),
         analytics.getProjectUsers(projectId, "7d", undefined, undefined, "", "signup-no-purchase"),
+        analytics.getProjectUsers(projectId, "7d", undefined, undefined, "", savedSegment.id),
+        analytics.getReportResults(projectId, savedReport.id),
       ]);
       assert.equal(storedEvents, 2);
       assert.equal(aggregate?.events, 2);
@@ -206,10 +220,27 @@ describe("Milestone 2 product data integration", { skip: !enabled }, () => {
       assert.equal(funnelResults.steps[1]?.users, 1);
       assert.equal(funnelResults.overallConversionRate, 100);
       assert.equal(signupSegment.users.length, 1);
+      assert.equal(customSegment.users.length, 1);
+      assert.equal(customSegment.totalMatchingUsers, 1);
+      const geoController = new ProjectDataControlsController(prisma as unknown as PrismaService);
+      const geography = await geoController.getGeography(projectId);
+      assert.equal(geography.find(({ country }) => country === "IN")?.occurrences, 2);
+      const eventCsv = await geoController.exportEvents(projectId);
+      assert.match(eventCsv, /"event_name","schema_version"/);
+      assert.ok(JSON.stringify(funnelResults).includes("Signup journey"));
+      assert.equal(savedReport.name, "Weekly overview");
+      assert.equal(reportResult.report.id, savedReport.id);
 
       const hourlyOverview = await analytics.getProjectOverview(projectId, "24h");
       assert.equal(hourlyOverview.metrics.find(({ id }) => id === "events")?.value, 2);
       assert.ok(hourlyOverview.series.length >= 24 && hourlyOverview.series.length <= 25);
+
+      const deletion = await geoController.deleteUserData(projectId, "visitor-integration-test", {
+        authUser: { id: userId, email: `${userId}@example.com` },
+        analyticsProject: { id: projectId, organizationId },
+      } as never);
+      assert.equal(deletion.deletedEvents, 2);
+      assert.equal(await prisma.analyticsEvent.count({ where: { projectId } }), 0);
     } finally {
       await worker.close();
       await queue.obliterate({ force: true });

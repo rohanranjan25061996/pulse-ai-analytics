@@ -5,7 +5,8 @@ import {
   Activity, ArrowDownRight, ArrowUpRight, Bell, CalendarDays, ChevronDown,
   Command, Download, LayoutDashboard, LifeBuoy, Search, Settings2, Sparkles,
   Users, Zap, BarChart3, MousePointerClick, CircleHelp, Plus, FolderKanban,
-  Check, X, ExternalLink, Save, Code2, Copy, KeyRound, UserPlus, Trash2
+  Check, X, ExternalLink, Save, Code2, Copy, KeyRound, UserPlus, Trash2,
+  Globe2, FileText, ChevronLeft, ChevronRight, ShieldCheck
 } from "lucide-react";
 import {
   Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis
@@ -22,6 +23,9 @@ import type {
   UserDetail,
   UserExplorerOverview,
   UserSummary,
+  CountryActivity,
+  SavedReport,
+  SavedUserSegment,
 } from "@pulse/shared";
 import {
   createProject,
@@ -47,6 +51,25 @@ import {
   revokeProjectKey,
   saveProjectFunnel,
   deleteProjectFunnel,
+  getProjectSegments,
+  saveProjectSegment,
+  deleteProjectSegment,
+  getProjectReports,
+  saveProjectReport,
+  deleteProjectReport,
+  getProjectReportResults,
+  getProjectGeography,
+  downloadProjectEventsCsv,
+  downloadProjectUserCsv,
+  deleteProjectUserData,
+  getOrganizationAuditLogs,
+  getNotificationPreferences,
+  updateNotificationPreferences,
+  updateOrganizationMemberRole,
+  removeOrganizationMember,
+  getProjectFailedJobs,
+  retryProjectFailedJob,
+  getApiReadiness,
   updateOrganization,
   type AnalyticsRange,
   type WorkspaceOrganization,
@@ -55,6 +78,7 @@ import {
   type SavedFunnel,
   type OrganizationInvitation,
   type OrganizationMember,
+  type NotificationPreferences,
 } from "@/lib/analytics";
 
 const fallback: AnalyticsOverview = {
@@ -100,6 +124,8 @@ const nav = [
   { label: "Users", icon: Users },
   { label: "Funnels", icon: MousePointerClick },
   { label: "Retention", icon: Activity },
+  { label: "Reports", icon: FileText },
+  { label: "Geography", icon: Globe2 },
   { label: "Setup", icon: Code2 }
 ];
 
@@ -108,6 +134,179 @@ function formatLocalDateInput(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+const countryCentroids: Record<string, [number, number]> = {
+  US: [39, -98], CA: [57, -106], MX: [23, -102], BR: [-10, -52], AR: [-38, -64],
+  CL: [-30, -71], GB: [55, -3], IE: [53, -8], FR: [46, 2], DE: [51, 10],
+  ES: [40, -4], PT: [39, -8], IT: [42, 12], NL: [52, 5], BE: [50, 4],
+  CH: [47, 8], SE: [61, 15], NO: [62, 10], PL: [52, 20], RU: [60, 90],
+  ZA: [-29, 24], EG: [27, 30], NG: [9, 8], KE: [0, 38], AE: [24, 54],
+  IN: [22, 79], PK: [30, 70], BD: [24, 90], CN: [35, 103], JP: [36, 138],
+  KR: [36, 128], SG: [1, 104], ID: [-2, 118], TH: [16, 101], VN: [16, 108],
+  PH: [13, 122], AU: [-25, 134], NZ: [-41, 174],
+};
+
+function mapPoint(latitude: number, longitude: number): [number, number] {
+  const clampedLatitude = Math.max(-75, Math.min(75, latitude));
+  const x = ((longitude + 180) / 360) * 800;
+  const radians = (clampedLatitude * Math.PI) / 180;
+  const y = 200 - (Math.log(Math.tan(Math.PI / 4 + radians / 2)) * 400) / (2 * Math.PI);
+  return [x, y];
+}
+
+const continentOutlines = [
+  [[70,-165],[65,-135],[55,-125],[50,-130],[32,-118],[25,-110],[15,-100],[8,-82],[20,-75],[35,-75],[48,-60],[58,-65],[68,-80],[72,-110],[70,-135]],
+  [[12,-80],[5,-75],[-5,-80],[-15,-75],[-25,-70],[-40,-72],[-55,-65],[-50,-45],[-35,-35],[-10,-50],[5,-60]],
+  [[72,-10],[65,5],[58,30],[50,35],[45,25],[35,35],[30,25],[35,5],[45,-10],[55,-5],[62,-15]],
+  [[35,-18],[25,-10],[15,-17],[5,-5],[-5,10],[-18,15],[-35,20],[-35,32],[-20,42],[-5,50],[10,42],[20,35],[30,32],[35,20]],
+  [[70,35],[70,80],[60,100],[55,130],[45,145],[35,138],[25,120],[10,110],[0,105],[10,80],[20,65],[30,45],[45,40],[55,55],[65,50]],
+  [[-12,112],[-18,120],[-25,115],[-35,120],[-40,145],[-30,153],[-20,150],[-12,135]],
+].map((points) => points.map(([latitude, longitude]) => mapPoint(latitude!, longitude!)));
+
+function GeographyExplorerView({ projectId }: { projectId: string }) {
+  const [countries, setCountries] = useState<CountryActivity[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    getProjectGeography(projectId).then((result) => {
+      if (active) setCountries(result);
+    }).catch((cause: unknown) => {
+      if (active) setError(cause instanceof Error ? cause.message : "Unable to load country activity");
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [projectId]);
+
+  const maximum = Math.max(1, ...countries.map(({ occurrences }) => occurrences));
+  const visibleCountries = countries.filter(({ country }) => countryCentroids[country]);
+  return <>
+    <section className="page-heading explorer-page-heading"><div><div className="eyebrow"><span className="status-dot" /> APPROXIMATE EVENT ORIGINS</div><h1>Geography</h1><p>Country activity is based on country codes provided by your event source.</p></div></section>
+    {error && <p className="projects-error" role="alert">{error}</p>}
+    <section className="panel geography-panel" aria-busy={loading}>
+      <div className="panel-heading"><div><h2>Activity by country</h2><p>{countries.length ? `${countries.length} countries captured` : "Country is optional event context."}</p></div><Globe2 size={18} /></div>
+      <div className="geography-map">
+        <svg viewBox="0 0 800 400" role="img" aria-label="World map showing event activity by country">
+          <rect width="800" height="400" rx="14" className="map-ocean" />
+          {[80, 160, 240, 320].map((y) => <line key={`lat-${y}`} x1="0" x2="800" y1={y} y2={y} className="map-grid" />)}
+          {[160, 320, 480, 640].map((x) => <line key={`lon-${x}`} y1="0" y2="400" x1={x} x2={x} className="map-grid" />)}
+          {continentOutlines.map((points, index) => <polygon key={index} points={points.map(([x, y]) => `${x},${y}`).join(" ")} className="map-land" />)}
+          {visibleCountries.map((item) => {
+            const [latitude, longitude] = countryCentroids[item.country]!;
+            const [x, y] = mapPoint(latitude, longitude);
+            return <circle key={item.country} cx={x} cy={y} r={5 + Math.sqrt(item.occurrences / maximum) * 14} className="map-activity-dot">
+              <title>{`${item.country}: ${item.occurrences.toLocaleString()} events, ${item.users.toLocaleString()} users`}</title>
+            </circle>;
+          })}
+        </svg>
+      </div>
+      {!loading && countries.length === 0 && <p className="explorer-empty">No country context has been captured yet. Send an ISO 3166-1 alpha-2 country code with your events.</p>}
+      {countries.length > 0 && <div className="country-rankings">{countries.map((country) => <div className="country-ranking" key={country.country}><strong>{country.country}</strong><span>{country.occurrences.toLocaleString()} events</span><small>{country.users.toLocaleString()} users</small><i><b style={{ width: `${Math.max(3, (country.occurrences / maximum) * 100)}%` }} /></i></div>)}</div>}
+      <p className="settings-hint">The map uses approximate country centroids and is not precise location tracking. Pulse does not store raw IP addresses or infer location.</p>
+    </section>
+  </>;
+}
+
+function SavedReportsView({
+  projectId,
+  canManage,
+}: {
+  projectId: string;
+  canManage: boolean;
+}) {
+  const [reports, setReports] = useState<SavedReport[]>([]);
+  const [name, setName] = useState("");
+  const [range, setRange] = useState<SavedReport["config"]["range"]>("7d");
+  const [reportType, setReportType] = useState<SavedReport["config"]["reportType"]>("overview");
+  const [result, setResult] = useState<string>("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getProjectReports(projectId).then((items) => {
+      if (active) setReports(items);
+    }).catch((cause: unknown) => {
+      if (active) setError(cause instanceof Error ? cause.message : "Unable to load saved reports");
+    });
+    return () => { active = false; };
+  }, [projectId]);
+
+  async function saveReport(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canManage || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const saved = await saveProjectReport(projectId, { name: name.trim(), range, reportType });
+      setReports((current) => [saved, ...current.filter(({ id }) => id !== saved.id)]);
+      setName("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save report");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runReport(reportId: string) {
+    setBusy(true);
+    setError("");
+    setResult("");
+    try {
+      const response = await getProjectReportResults(projectId, reportId);
+      setResult(JSON.stringify(response.data, null, 2));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to run report");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeReport(reportId: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await deleteProjectReport(projectId, reportId);
+      setReports((current) => current.filter(({ id }) => id !== reportId));
+      setResult("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to delete report");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function exportCsv() {
+    setBusy(true);
+    setError("");
+    try {
+      await downloadProjectEventsCsv(projectId);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to export events");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <section className="page-heading explorer-page-heading"><div><div className="eyebrow"><span className="status-dot" /> REUSABLE ANALYTICS</div><h1>Reports</h1><p>Save a report definition, rerun it against current project data, or export retained events as CSV.</p></div><button className="secondary-button" type="button" disabled={busy} onClick={() => void exportCsv()}><Download size={14} />Export events CSV</button></section>
+    {error && <p className="projects-error" role="alert">{error}</p>}
+    {canManage && <form className="report-builder panel" onSubmit={(event) => void saveReport(event)}>
+      <label className="settings-field"><span>Report name</span><input value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={100} required /></label>
+      <label className="settings-field"><span>Data view</span><select value={reportType} onChange={(event) => setReportType(event.target.value as SavedReport["config"]["reportType"])}><option value="overview">Overview</option><option value="events">Events</option><option value="users">Users</option><option value="retention">Retention</option></select></label>
+      <label className="settings-field"><span>Period</span><select value={range} onChange={(event) => setRange(event.target.value as SavedReport["config"]["range"])}><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option></select></label>
+      <button className="primary-button" type="submit" disabled={busy || !name.trim()}><Save size={14} />Save report</button>
+    </form>}
+    <section className="panel explorer-panel">
+      <div className="panel-heading"><div><h2>Saved reports</h2><p>Reports rerun from persisted data, not cached samples.</p></div></div>
+      {reports.length ? <div className="settings-list">{reports.map((report) => <div className="settings-list-row" key={report.id}><span className="settings-list-icon"><FileText size={15} /></span><div><strong>{report.name}</strong><small>{report.config.reportType} · last {report.config.range} · updated {new Date(report.updatedAt).toLocaleDateString()}</small></div><button className="secondary-button" type="button" disabled={busy} onClick={() => void runReport(report.id)}>Run</button>{canManage && <button className="icon-button danger-button" type="button" aria-label={`Delete ${report.name}`} disabled={busy} onClick={() => void removeReport(report.id)}><Trash2 size={14} /></button>}</div>)}</div> : <p className="explorer-empty">No saved reports yet.</p>}
+    </section>
+    {result && <section className="panel report-results"><div className="panel-heading"><div><h2>Report results</h2><p>Current calculation from your selected report.</p></div><button type="button" className="icon-button" aria-label="Close report results" onClick={() => setResult("")}><X size={15} /></button></div><pre>{result}</pre></section>}
+  </>;
 }
 
 function isValidCustomRange(from: string, to: string) {
@@ -213,39 +412,181 @@ function EventExplorerView({
   </>;
 }
 
+function VirtualizedUsersTable({
+  users,
+  onSelectUser,
+}: {
+  users: UserSummary[];
+  onSelectUser: (user: UserSummary) => void;
+}) {
+  const [scrollTop, setScrollTop] = useState(0);
+  const rowHeight = 48;
+  const viewportHeight = 480;
+  const overscan = 6;
+  const first = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
+  const visibleCount = Math.ceil(viewportHeight / rowHeight) + overscan * 2;
+  const visibleUsers = users.slice(first, first + visibleCount);
+  const topSpace = first * rowHeight;
+  const bottomSpace = Math.max(0, (users.length - first - visibleUsers.length) * rowHeight);
+  return <div
+    className="explorer-table-wrap virtual-table-viewport"
+    style={{ height: viewportHeight, overflowY: "auto" }}
+    onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+  >
+    <table className="explorer-table">
+      <thead><tr><th>User</th><th>Email</th><th>Events</th><th>First seen</th><th>Last active</th></tr></thead>
+      <tbody>
+        {topSpace > 0 && <tr aria-hidden="true" className="virtual-spacer-row"><td colSpan={5} style={{ height: topSpace }} /></tr>}
+        {visibleUsers.map((user) => <tr key={user.userId} style={{ height: rowHeight }}>
+          <td><button className="event-name-button" type="button" onClick={() => onSelectUser(user)}>{user.name || user.userId}</button></td>
+          <td>{user.email ?? "—"}</td>
+          <td>{user.events.toLocaleString()}</td>
+          <td>{new Date(user.firstSeen).toLocaleString()}</td>
+          <td>{new Date(user.lastActive).toLocaleString()}</td>
+        </tr>)}
+        {bottomSpace > 0 && <tr aria-hidden="true" className="virtual-spacer-row"><td colSpan={5} style={{ height: bottomSpace }} /></tr>}
+      </tbody>
+    </table>
+  </div>;
+}
+
 function UserExplorerView({
   liveMode,
   projectSelected,
+  projectId,
+  canManage,
   data,
   loading,
   error,
   search,
   segment,
+  page,
   selectedUser,
   profile,
   profileLoading,
   profileError,
   onSearchChange,
   onSegmentChange,
+  onPageChange,
+  onDataDeleted,
   onSelectUser,
   onCloseProfile,
 }: {
   liveMode: boolean;
   projectSelected: boolean;
+  projectId: string;
+  canManage: boolean;
   data: UserExplorerOverview | null;
   loading: boolean;
   error: string;
   search: string;
-  segment: "all" | "signup-no-purchase" | "repeat-purchaser" | "inactive-30d";
+  segment: string;
+  page: number;
   selectedUser: UserSummary | null;
   profile: UserDetail | null;
   profileLoading: boolean;
   profileError: string;
   onSearchChange: (value: string) => void;
-  onSegmentChange: (value: "all" | "signup-no-purchase" | "repeat-purchaser" | "inactive-30d") => void;
+  onSegmentChange: (value: string) => void;
+  onPageChange: (value: number) => void;
+  onDataDeleted: () => void;
   onSelectUser: (user: UserSummary) => void;
   onCloseProfile: () => void;
 }) {
+  const [savedSegments, setSavedSegments] = useState<SavedUserSegment[]>([]);
+  const [manageSegments, setManageSegments] = useState(false);
+  const [segmentName, setSegmentName] = useState("");
+  const [segmentEventName, setSegmentEventName] = useState("");
+  const [segmentCountry, setSegmentCountry] = useState("");
+  const [segmentPlatform, setSegmentPlatform] = useState("");
+  const [segmentMinEvents, setSegmentMinEvents] = useState("");
+  const [segmentInactiveDays, setSegmentInactiveDays] = useState("");
+  const [segmentBusy, setSegmentBusy] = useState(false);
+  const [segmentError, setSegmentError] = useState("");
+
+  useEffect(() => {
+    if (!projectId || !liveMode) {
+      setSavedSegments([]);
+      return;
+    }
+    let active = true;
+    getProjectSegments(projectId).then((segments) => {
+      if (active) setSavedSegments(segments);
+    }).catch((cause: unknown) => {
+      if (active) setSegmentError(cause instanceof Error ? cause.message : "Unable to load saved segments");
+    });
+    return () => { active = false; };
+  }, [liveMode, projectId]);
+
+  async function createSegment(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canManage || segmentBusy) return;
+    setSegmentBusy(true);
+    setSegmentError("");
+    const criteria: Record<string, unknown> = {};
+    if (segmentEventName.trim()) criteria.eventName = segmentEventName.trim();
+    if (segmentCountry.trim()) criteria.country = segmentCountry.trim().toUpperCase();
+    if (segmentPlatform) criteria.platform = segmentPlatform;
+    if (segmentMinEvents) criteria.minEvents = Number(segmentMinEvents);
+    if (segmentInactiveDays) criteria.inactiveDays = Number(segmentInactiveDays);
+    try {
+      const saved = await saveProjectSegment(projectId, { name: segmentName.trim(), criteria });
+      setSavedSegments((current) => [saved, ...current.filter(({ id }) => id !== saved.id)]);
+      setSegmentName("");
+      setSegmentEventName("");
+      setSegmentCountry("");
+      setSegmentPlatform("");
+      setSegmentMinEvents("");
+      setSegmentInactiveDays("");
+      setManageSegments(false);
+      onSegmentChange(saved.id);
+      onPageChange(1);
+    } catch (cause) {
+      setSegmentError(cause instanceof Error ? cause.message : "Unable to save segment");
+    } finally {
+      setSegmentBusy(false);
+    }
+  }
+
+  async function removeSegment(segmentId: string) {
+    if (!canManage || segmentBusy) return;
+    setSegmentBusy(true);
+    setSegmentError("");
+    try {
+      await deleteProjectSegment(projectId, segmentId);
+      setSavedSegments((current) => current.filter(({ id }) => id !== segmentId));
+      if (segment === segmentId) onSegmentChange("all");
+    } catch (cause) {
+      setSegmentError(cause instanceof Error ? cause.message : "Unable to delete segment");
+    } finally {
+      setSegmentBusy(false);
+    }
+  }
+
+  async function exportUser(user: UserSummary) {
+    try {
+      await downloadProjectUserCsv(projectId, user.userId);
+    } catch (cause) {
+      setSegmentError(cause instanceof Error ? cause.message : "Unable to export user data");
+    }
+  }
+
+  async function eraseUser(user: UserSummary) {
+    if (!canManage || !window.confirm(`Permanently delete retained event data for ${user.name || user.userId}?`)) return;
+    setSegmentBusy(true);
+    setSegmentError("");
+    try {
+      await deleteProjectUserData(projectId, user.userId);
+      onCloseProfile();
+      onPageChange(1);
+      onDataDeleted();
+    } catch (cause) {
+      setSegmentError(cause instanceof Error ? cause.message : "Unable to delete user data");
+    } finally {
+      setSegmentBusy(false);
+    }
+  }
+
   if (!liveMode || !projectSelected) return <section className="demo-banner"><div className="demo-banner-icon"><Users size={17} /></div><div><strong>Connect a project to explore users</strong><span>User profiles are based on identities present in your project event stream.</span></div></section>;
   return <>
     {error && <p className="projects-error" role="alert">{error}</p>}
@@ -256,10 +597,20 @@ function UserExplorerView({
       <article className="metric-card"><span>Returning users</span><strong>{data?.returningUsers.toLocaleString() ?? "0"}</strong></article>
     </section>
     <section className="panel explorer-panel">
-      <div className="panel-heading user-explorer-heading"><div><h2>User directory</h2><p>Identities inferred from tracked events.</p></div><div className="user-explorer-filters"><label className="select-button"><span className="sr-only">User segment</span><select value={segment} onChange={(event) => { if (event.target.value === "all" || event.target.value === "signup-no-purchase" || event.target.value === "repeat-purchaser" || event.target.value === "inactive-30d") onSegmentChange(event.target.value); }} aria-label="User segment"><option value="all">All users</option><option value="signup-no-purchase">Signed up, no purchase</option><option value="repeat-purchaser">More than 3 purchases</option><option value="inactive-30d">Inactive for 30 days</option></select><ChevronDown size={14} /></label><label className="user-search"><Search size={15} /><input value={search} onChange={(event) => onSearchChange(event.target.value)} placeholder="Search ID, name, or email" aria-label="Search users" /></label></div></div>
-      {data?.users.length ? <div className="explorer-table-wrap"><table className="explorer-table"><thead><tr><th>User</th><th>Email</th><th>Events</th><th>First seen</th><th>Last active</th></tr></thead><tbody>{data.users.map((user) => <tr key={user.userId}>
-        <td><button className="event-name-button" type="button" onClick={() => onSelectUser(user)}>{user.name || user.userId}</button></td><td>{user.email ?? "—"}</td><td>{user.events.toLocaleString()}</td><td>{new Date(user.firstSeen).toLocaleString()}</td><td>{new Date(user.lastActive).toLocaleString()}</td>
-      </tr>)}</tbody></table></div> : <p className="explorer-empty">{loading ? "Loading users…" : "No users match this period or search."}</p>}
+      <div className="panel-heading user-explorer-heading"><div><h2>User directory</h2><p>Identities inferred from tracked events.</p></div><div className="user-explorer-filters"><label className="select-button"><span className="sr-only">User segment</span><select value={segment} onChange={(event) => { onSegmentChange(event.target.value); onPageChange(1); }} aria-label="User segment"><option value="all">All users</option><option value="signup-no-purchase">Signed up, no purchase</option><option value="repeat-purchaser">More than 3 purchases</option><option value="inactive-30d">Inactive for 30 days</option>{savedSegments.map((saved) => <option key={saved.id} value={saved.id}>{saved.name}</option>)}</select><ChevronDown size={14} /></label><label className="user-search"><Search size={15} /><input value={search} onChange={(event) => { onSearchChange(event.target.value); onPageChange(1); }} placeholder="Search ID, name, or email" aria-label="Search users" /></label>{canManage && <button className="secondary-button" type="button" onClick={() => setManageSegments((open) => !open)}><Plus size={14} />Segments</button>}</div></div>
+      {segmentError && <p className="projects-error" role="alert">{segmentError}</p>}
+      {manageSegments && canManage && <form className="segment-builder" onSubmit={(event) => void createSegment(event)}>
+        <label className="settings-field"><span>Name</span><input value={segmentName} onChange={(event) => setSegmentName(event.target.value)} minLength={2} maxLength={100} required /></label>
+        <label className="settings-field"><span>Event name</span><input value={segmentEventName} onChange={(event) => setSegmentEventName(event.target.value)} placeholder="signup_completed" maxLength={100} /></label>
+        <label className="settings-field"><span>Country code</span><input value={segmentCountry} onChange={(event) => setSegmentCountry(event.target.value.toUpperCase())} placeholder="IN" maxLength={2} /></label>
+        <label className="settings-field"><span>Platform</span><select value={segmentPlatform} onChange={(event) => setSegmentPlatform(event.target.value)}><option value="">Any</option><option value="web">Web</option><option value="ios">iOS</option><option value="android">Android</option><option value="server">Server</option></select></label>
+        <label className="settings-field"><span>Minimum events</span><input type="number" min="1" max="3650" value={segmentMinEvents} onChange={(event) => setSegmentMinEvents(event.target.value)} disabled={Boolean(segmentInactiveDays)} /></label>
+        <label className="settings-field"><span>Inactive days</span><input type="number" min="1" max="3650" value={segmentInactiveDays} onChange={(event) => setSegmentInactiveDays(event.target.value)} disabled={Boolean(segmentMinEvents)} /></label>
+        <button className="primary-button" type="submit" disabled={segmentBusy || !segmentName.trim()}>{segmentBusy ? "Saving…" : "Save segment"}</button>
+        {savedSegments.map((saved) => <div className="saved-segment-chip" key={saved.id}><span>{saved.name}</span><button type="button" disabled={segmentBusy} aria-label={`Delete ${saved.name}`} onClick={() => void removeSegment(saved.id)}><X size={13} /></button></div>)}
+      </form>}
+      {data?.users.length ? <VirtualizedUsersTable users={data.users} onSelectUser={onSelectUser} /> : <p className="explorer-empty">{loading ? "Loading users…" : "No users match this period or search."}</p>}
+      {data && <div className="table-pagination"><span>{data.totalMatchingUsers.toLocaleString()} matching users · page {page}</span><div><button className="secondary-button" type="button" disabled={page <= 1 || loading} onClick={() => onPageChange(page - 1)}><ChevronLeft size={14} />Previous</button><button className="secondary-button" type="button" disabled={page * data.pageSize >= data.totalMatchingUsers || loading} onClick={() => onPageChange(page + 1)}>Next<ChevronRight size={14} /></button></div></div>}
     </section>
     {selectedUser && <div className="utility-modal-backdrop" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onCloseProfile();
@@ -274,7 +625,7 @@ function UserExplorerView({
         {profileError && <p className="projects-error" role="alert">{profileError}</p>}
         {profile && <><h3>Recent events</h3><div className="user-timeline">{profile.recentEvents.map((event, index) => <div key={`${event.occurredAt}-${index}`}><span className="timeline-dot" /><div><strong>{event.eventName}</strong><time>{new Date(event.occurredAt).toLocaleString()}</time><code>{JSON.stringify(event.properties)}</code></div></div>)}</div></>}
         <p className="settings-hint">These breakdowns are populated only when the SDK sends those optional context fields. Country is supplied by the integrator; Pulse does not store raw IP addresses or infer location.</p>
-        <div className="utility-modal-actions"><button className="secondary-button" type="button" onClick={onCloseProfile}>Close</button></div>
+        <div className="utility-modal-actions"><button className="secondary-button" type="button" onClick={() => void exportUser(selectedUser)}><Download size={14} />Export data</button>{canManage && <button className="secondary-button danger-button" type="button" disabled={segmentBusy} onClick={() => void eraseUser(selectedUser)}><Trash2 size={14} />Delete data</button>}<button className="secondary-button" type="button" onClick={onCloseProfile}>Close</button></div>
       </section>
     </div>}
   </>;
@@ -511,9 +862,11 @@ function ProjectKeysPanel({
 function OrganizationTeamPanel({
   organizationId,
   canManage,
+  currentRole,
 }: {
   organizationId: string;
   canManage: boolean;
+  currentRole: string | null;
 }) {
   const [members, setMembers] = useState<OrganizationMember[]>([]);
   const [invitations, setInvitations] = useState<OrganizationInvitation[]>([]);
@@ -564,13 +917,160 @@ function OrganizationTeamPanel({
     }
   }
 
+  async function changeRole(userId: string, nextRole: "ADMIN" | "ANALYST" | "VIEWER") {
+    setBusy(true);
+    setError("");
+    try {
+      await updateOrganizationMemberRole(organizationId, userId, nextRole);
+      setMembers(await getOrganizationMembers(organizationId));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to update member role");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeMember(userId: string, label: string) {
+    if (!window.confirm(`Remove ${label} from this workspace?`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await removeOrganizationMember(organizationId, userId);
+      setMembers(await getOrganizationMembers(organizationId));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to remove workspace member");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <div className="settings-section-content">
     <div className="panel-heading"><div><h3>Team members</h3><p>Workspace roles are enforced by the API.</p></div></div>
     {error && <p className="projects-error" role="alert">{error}</p>}
     {invitationUrl && <div className="created-key"><div><strong>Invitation link created</strong><code>{invitationUrl}</code><small>Share this link with the invited account before it expires.</small></div><button className="secondary-button" type="button" onClick={() => void navigator.clipboard.writeText(invitationUrl).catch(() => setError("Clipboard access was denied."))}><Copy size={14} />Copy</button></div>}
     {canManage && <form className="team-invite-form" onSubmit={invite}><input type="email" placeholder="teammate@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required /><select aria-label="Invitation role" value={role} onChange={(event) => setRole(event.target.value as typeof role)}><option value="ADMIN">Admin</option><option value="ANALYST">Analyst</option><option value="VIEWER">Viewer</option></select><button className="primary-button" disabled={busy || !email.trim()}><UserPlus size={14} />{busy ? "Inviting…" : "Invite"}</button></form>}
-    {loading ? <p className="explorer-empty">Loading team…</p> : <div className="settings-list">{members.map((member) => <div className="settings-list-row" key={member.user.id}><span className="settings-list-icon"><Users size={15} /></span><div><strong>{member.user.name || member.user.email}</strong><small>{member.user.email}</small></div><span className="key-status">{member.role}</span></div>)}</div>}
+    {loading ? <p className="explorer-empty">Loading team…</p> : <div className="settings-list">{members.map((member) => {
+      const ownerCanManageThisMember = currentRole === "OWNER" || (member.role !== "OWNER" && member.role !== "ADMIN");
+      const canChange = canManage && member.role !== "OWNER" && ownerCanManageThisMember;
+      const canRemove = canManage && ownerCanManageThisMember;
+      return <div className="settings-list-row" key={member.user.id}><span className="settings-list-icon"><Users size={15} /></span><div><strong>{member.user.name || member.user.email}</strong><small>{member.user.email}</small></div>{canChange ? <select aria-label={`Role for ${member.user.email}`} value={member.role} disabled={busy} onChange={(event) => {
+        const nextRole = event.target.value;
+        if (nextRole === "ADMIN" || nextRole === "ANALYST" || nextRole === "VIEWER") void changeRole(member.user.id, nextRole);
+      }}><option value="ADMIN" disabled={currentRole !== "OWNER"}>Admin</option><option value="ANALYST">Analyst</option><option value="VIEWER">Viewer</option></select> : <span className="key-status">{member.role}</span>}{canRemove && <button className="icon-button danger-button" type="button" disabled={busy} aria-label={`Remove ${member.user.email}`} onClick={() => void removeMember(member.user.id, member.user.name || member.user.email)}><Trash2 size={14} /></button>}</div>;
+    })}</div>}
     {canManage && invitations.length > 0 && <><h3 className="settings-subheading">Invitations</h3><div className="settings-list">{invitations.map((invitation) => <div className="settings-list-row" key={invitation.id}><span className="settings-list-icon"><UserPlus size={15} /></span><div><strong>{invitation.email}</strong><small>{invitation.role} · {invitation.acceptedAt ? "Accepted" : `Expires ${new Date(invitation.expiresAt).toLocaleDateString()}`}</small></div></div>)}</div></>}
+  </div>;
+}
+
+function NotificationPreferencesPanel({ organizationId }: { organizationId: string }) {
+  const [preferences, setPreferences] = useState<NotificationPreferences | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    getNotificationPreferences(organizationId).then((value) => {
+      if (active) setPreferences(value);
+    }).catch((cause: unknown) => {
+      if (active) setMessage(cause instanceof Error ? cause.message : "Unable to load preferences");
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [organizationId]);
+
+  async function save(next: NotificationPreferences) {
+    setPreferences(next);
+    setSaving(true);
+    setMessage("");
+    try {
+      setPreferences(await updateNotificationPreferences(organizationId, next));
+      setMessage("Preferences saved.");
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : "Unable to save preferences");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) return <p className="explorer-empty">Loading notification preferences…</p>;
+  if (!preferences) return <p className="projects-error" role="alert">{message || "Notification preferences are unavailable."}</p>;
+  return <div className="settings-section-content">
+    <div className="panel-heading"><div><h3>Notification preferences</h3><p>These preferences are saved per member and workspace. Delivery channels require notification integrations.</p></div></div>
+    {([
+      ["emailProductUpdates", "Product updates by email"],
+      ["emailWeeklySummary", "Weekly analytics summary by email"],
+      ["inAppAnalyticsAlerts", "In-app analytics alerts"],
+    ] as const).map(([key, label]) => <label className="preference-row" key={key}><span>{label}</span><input type="checkbox" checked={preferences[key]} disabled={saving} onChange={(event) => void save({ ...preferences, [key]: event.target.checked })} /></label>)}
+    {message && <p className={message === "Preferences saved." ? "settings-success" : "projects-error"} role="status">{message}</p>}
+  </div>;
+}
+
+function AuditLogPanel({ organizationId }: { organizationId: string }) {
+  const [entries, setEntries] = useState<Awaited<ReturnType<typeof getOrganizationAuditLogs>>>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    getOrganizationAuditLogs(organizationId).then((result) => {
+      if (active) setEntries(result);
+    }).catch((cause: unknown) => {
+      if (active) setError(cause instanceof Error ? cause.message : "Unable to load audit log");
+    });
+    return () => { active = false; };
+  }, [organizationId]);
+  return <div className="settings-section-content">
+    <div className="panel-heading"><div><h3>Workspace audit log</h3><p>Recent administrative actions, with sensitive values excluded.</p></div><ShieldCheck size={18} /></div>
+    {error && <p className="projects-error" role="alert">{error}</p>}
+    {entries.length ? <div className="settings-list">{entries.map((entry) => <div className="settings-list-row audit-row" key={entry.id}><span className="settings-list-icon"><ShieldCheck size={15} /></span><div><strong>{entry.action.replaceAll(".", " ")}</strong><small>{entry.actor?.name || entry.actor?.email || "Former member"} · {entry.targetType}{entry.targetId ? ` · ${entry.targetId}` : ""}</small></div><time>{new Date(entry.createdAt).toLocaleString()}</time></div>)}</div> : !error && <p className="explorer-empty">No audit entries recorded yet.</p>}
+  </div>;
+}
+
+function OperationsPanel({ projectId }: { projectId: string }) {
+  const [failedJobs, setFailedJobs] = useState<Awaited<ReturnType<typeof getProjectFailedJobs>>>([]);
+  const [readiness, setReadiness] = useState<Awaited<ReturnType<typeof getApiReadiness>> | null>(null);
+  const [error, setError] = useState("");
+  const [busyJob, setBusyJob] = useState("");
+
+  async function refresh() {
+    const [healthResult, jobsResult] = await Promise.allSettled([
+      getApiReadiness(),
+      getProjectFailedJobs(projectId),
+    ]);
+    if (healthResult.status === "fulfilled") setReadiness(healthResult.value);
+    if (jobsResult.status === "fulfilled") setFailedJobs(jobsResult.value);
+    const failures = [healthResult, jobsResult].filter((result) => result.status === "rejected");
+    if (failures.length) {
+      setError(failures.map((result) => result.status === "rejected" && result.reason instanceof Error ? result.reason.message : "Operational status unavailable").join("; "));
+    } else {
+      setError("");
+    }
+  }
+
+  useEffect(() => {
+    if (projectId) void refresh();
+  }, [projectId]);
+
+  async function retry(jobId: string) {
+    setBusyJob(jobId);
+    setError("");
+    try {
+      await retryProjectFailedJob(projectId, jobId);
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to replay failed job");
+    } finally {
+      setBusyJob("");
+    }
+  }
+
+  return <div className="settings-section-content">
+    <div className="panel-heading"><div><h3>Ingestion operations</h3><p>Queue readiness, backlog, and retained failed jobs.</p></div><button className="secondary-button" type="button" onClick={() => void refresh()}>Refresh</button></div>
+    {!projectId && <p className="explorer-empty">Select a project to inspect its queue jobs.</p>}
+    {readiness && <div className="operations-status"><span>API dependencies: {Object.entries(readiness.checks).map(([name, value]) => `${name} ${value}`).join(" · ")}</span><span>Waiting {readiness.queue.waiting ?? 0} · Active {readiness.queue.active ?? 0} · Failed {readiness.queue.failed ?? 0}</span></div>}
+    {error && <p className="projects-error" role="alert">{error}</p>}
+    {projectId && (failedJobs.length ? <div className="settings-list">{failedJobs.map((job) => <div className="settings-list-row" key={job.id}><span className="settings-list-icon"><Zap size={15} /></span><div><strong>{job.name}</strong><small>{job.id} · attempts {job.attemptsMade}/{job.maxAttempts}{job.failedAt ? ` · ${new Date(job.failedAt).toLocaleString()}` : ""}</small></div><button className="secondary-button" type="button" disabled={Boolean(busyJob)} onClick={() => void retry(job.id)}>{busyJob === job.id ? "Retrying…" : "Replay"}</button></div>)}</div> : !error && <p className="explorer-empty">No failed jobs for this project.</p>)}
+    <p className="settings-hint">Failed jobs are retained for up to 30 days. Replaying a job reuses the event idempotency key and does not create duplicate stored events.</p>
   </div>;
 }
 
@@ -826,7 +1326,7 @@ export default function Dashboard({
   const [chartMetric, setChartMetric] = useState<"visitors" | "events" | "revenue" | "conversions">("visitors");
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [utilityDialog, setUtilityDialog] = useState<"settings" | "help" | null>(null);
-  const [settingsSection, setSettingsSection] = useState<"general" | "team" | "keys">("general");
+  const [settingsSection, setSettingsSection] = useState<"general" | "team" | "keys" | "notifications" | "audit" | "operations">("general");
   const [settingsName, setSettingsName] = useState("");
   const [settingsError, setSettingsError] = useState("");
   const [settingsSaved, setSettingsSaved] = useState(false);
@@ -842,7 +1342,11 @@ export default function Dashboard({
   const [userLoading, setUserLoading] = useState(false);
   const [userError, setUserError] = useState("");
   const [userSearch, setUserSearch] = useState("");
-  const [userSegment, setUserSegment] = useState<"all" | "signup-no-purchase" | "repeat-purchaser" | "inactive-30d">("all");
+  const [userSegment, setUserSegment] = useState("all");
+  const [userPage, setUserPage] = useState(1);
+  const [userRefresh, setUserRefresh] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   const [selectedUser, setSelectedUser] = useState<UserSummary | null>(null);
   const [userProfile, setUserProfile] = useState<UserDetail | null>(null);
   const [userProfileLoading, setUserProfileLoading] = useState(false);
@@ -1014,6 +1518,8 @@ export default function Dashboard({
         customRange.to,
         userSearch,
         userSegment,
+        userPage,
+        500,
       )
         .then((result) => {
           if (active) setUserData(result);
@@ -1029,7 +1535,7 @@ export default function Dashboard({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [liveMode, selectedTab, selectedProjectId, rangePreset, customRange, userSearch, userSegment]);
+  }, [liveMode, selectedTab, selectedProjectId, rangePreset, customRange, userSearch, userSegment, userPage, userRefresh]);
 
   useEffect(() => {
     if (!liveMode || !selectedProjectId || !selectedUser) {
@@ -1154,6 +1660,19 @@ export default function Dashboard({
     setCustomRangeOpen(false);
   }
 
+  async function exportEvents() {
+    if (!selectedProjectId || exporting) return;
+    setExporting(true);
+    setExportError("");
+    try {
+      await downloadProjectEventsCsv(selectedProjectId);
+    } catch (cause) {
+      setExportError(cause instanceof Error ? cause.message : "Unable to export project events");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const dateRangeControl = <div className="range-picker">
     <button className="secondary-button" type="button" aria-expanded={calendarOpen} aria-haspopup="menu" onClick={() => setCalendarOpen((open) => !open)}><CalendarDays size={16} /> {rangeLabel} <ChevronDown size={14} /></button>
     {calendarOpen && <div className="range-menu" role="menu" aria-label="Analytics date range">{rangeOptions.map(({ range, label }) => <button key={range} type="button" role="menuitemradio" aria-checked={rangePreset === range} className={rangePreset === range ? "range-option selected" : "range-option"} onClick={() => chooseRange(range)}>{label}{rangePreset === range && <Check size={14} />}</button>)}</div>}
@@ -1178,7 +1697,8 @@ export default function Dashboard({
       <div className="page-content">
         {selectedTab === "Overview" ? (
           <>
-        <section className="page-heading"><div><div className="eyebrow"><span className="status-dot" /> YOUR BUSINESS AT A GLANCE</div><h1>{greeting}, {firstName} <span>✦</span></h1><p>Here&apos;s what&apos;s happening with your product today.</p></div><div className="heading-actions">{dateRangeControl}<button className="primary-button"><Download size={16} /> Export report</button></div></section>
+        <section className="page-heading"><div><div className="eyebrow"><span className="status-dot" /> YOUR BUSINESS AT A GLANCE</div><h1>{greeting}, {firstName} <span>✦</span></h1><p>Here&apos;s what&apos;s happening with your product today.</p></div><div className="heading-actions">{dateRangeControl}<button className="primary-button" type="button" disabled={!selectedProjectId || exporting} onClick={() => void exportEvents()}><Download size={16} />{exporting ? "Exporting…" : "Export events"}</button></div></section>
+        {exportError && <p className="projects-error" role="alert">{exportError}</p>}
 
         {liveMode ? (
           <>
@@ -1287,17 +1807,22 @@ export default function Dashboard({
             <UserExplorerView
               liveMode={liveMode}
               projectSelected={Boolean(selectedProjectId)}
+              projectId={selectedProjectId}
+              canManage={currentRole === "OWNER" || currentRole === "ADMIN" || currentRole === "ANALYST"}
               data={userData}
               loading={userLoading}
               error={userError}
               search={userSearch}
               segment={userSegment}
+              page={userPage}
               selectedUser={selectedUser}
               profile={userProfile}
               profileLoading={userProfileLoading}
               profileError={userProfileError}
               onSearchChange={setUserSearch}
-              onSegmentChange={setUserSegment}
+              onSegmentChange={(value) => { setUserSegment(value); setUserPage(1); }}
+              onPageChange={setUserPage}
+              onDataDeleted={() => setUserRefresh((current) => current + 1)}
               onSelectUser={setSelectedUser}
               onCloseProfile={() => setSelectedUser(null)}
             />
@@ -1309,6 +1834,14 @@ export default function Dashboard({
               ? <RealtimeExplorerView key={selectedProjectId} projectId={selectedProjectId} />
               : <section className="demo-banner"><div className="demo-banner-icon"><Activity size={17} /></div><div><strong>Select a live project</strong><span>Real-time activity streams are available for an authenticated project with received events.</span></div></section>}
           </>
+        ) : selectedTab === "Reports" ? (
+          liveMode && selectedProjectId
+            ? <SavedReportsView key={selectedProjectId} projectId={selectedProjectId} canManage={currentRole === "OWNER" || currentRole === "ADMIN" || currentRole === "ANALYST"} />
+            : <section className="demo-banner"><div className="demo-banner-icon"><FileText size={17} /></div><div><strong>Select a live project</strong><span>Saved reports and CSV exports use persisted project events.</span></div></section>
+        ) : selectedTab === "Geography" ? (
+          liveMode && selectedProjectId
+            ? <GeographyExplorerView key={selectedProjectId} projectId={selectedProjectId} />
+            : <section className="demo-banner"><div className="demo-banner-icon"><Globe2 size={17} /></div><div><strong>Select a live project</strong><span>Geographic activity is based on country codes provided with events.</span></div></section>
         ) : selectedTab === "Setup" ? (
           <DeveloperSetupView
             organizationId={selectedOrganizationId}
@@ -1379,7 +1912,7 @@ export default function Dashboard({
             <h2 id="settings-title">Settings</h2>
             <p className="utility-modal-description">Workspace details, roles, and project credentials.</p>
             <div className="settings-tabs" role="tablist" aria-label="Settings sections">
-              {([{ id: "general", label: "General" }, { id: "team", label: "Team" }, { id: "keys", label: "Project keys" }] as const).map((section) => <button key={section.id} type="button" role="tab" aria-selected={settingsSection === section.id} className={settingsSection === section.id ? "settings-tab active" : "settings-tab"} onClick={() => setSettingsSection(section.id)}>{section.label}</button>)}
+              {([{ id: "general", label: "General" }, { id: "team", label: "Team" }, { id: "keys", label: "Project keys" }, { id: "notifications", label: "Notifications" }, { id: "audit", label: "Audit log" }, { id: "operations", label: "Operations" }] as const).map((section) => <button key={section.id} type="button" role="tab" aria-selected={settingsSection === section.id} className={settingsSection === section.id ? "settings-tab active" : "settings-tab"} onClick={() => setSettingsSection(section.id)}>{section.label}</button>)}
             </div>
             {settingsSection === "general" ? <>
               {organizations.length > 1 && <label className="settings-field"><span>Workspace</span><select value={selectedOrganizationId} onChange={(event) => { setSelectedOrganizationId(event.target.value); setSettingsError(""); setSettingsSaved(false); const organization = organizations.find(({ id }) => id === event.target.value); setSettingsName(organization?.name ?? ""); }}>{organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</select></label>}
@@ -1395,7 +1928,7 @@ export default function Dashboard({
                   {canEditWorkspace && <button className="primary-button" type="submit" disabled={savingSettings || !settingsName.trim() || settingsName.trim() === selectedOrganization?.name}><Save size={14} />{savingSettings ? "Saving…" : "Save changes"}</button>}
                 </div>
               </form>
-            </> : settingsSection === "team" ? <OrganizationTeamPanel organizationId={selectedOrganizationId} canManage={canEditWorkspace} /> : selectedProjectId ? <ProjectKeysPanel organizationId={selectedOrganizationId} projectId={selectedProjectId} canManage={canEditWorkspace} /> : <p className="explorer-empty">Select a project to manage its API keys.</p>}
+            </> : settingsSection === "team" ? <OrganizationTeamPanel organizationId={selectedOrganizationId} canManage={canEditWorkspace} currentRole={currentRole ?? null} /> : settingsSection === "notifications" ? <NotificationPreferencesPanel organizationId={selectedOrganizationId} /> : settingsSection === "audit" ? <AuditLogPanel organizationId={selectedOrganizationId} /> : settingsSection === "operations" ? <OperationsPanel projectId={selectedProjectId} /> : selectedProjectId ? <ProjectKeysPanel organizationId={selectedOrganizationId} projectId={selectedProjectId} canManage={canEditWorkspace} /> : <p className="explorer-empty">Select a project to manage its API keys.</p>}
           </section>
         ) : (
           <section className="utility-modal help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title">

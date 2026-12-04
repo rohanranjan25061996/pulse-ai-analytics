@@ -37,6 +37,7 @@ export async function processIngestEvent(
           projectId,
           idempotencyKey: event.eventId,
           eventName: event.eventName,
+          schemaVersion: event.schemaVersion ?? 1,
           anonymousId: event.anonymousId,
           userId: event.userId,
           sessionId: event.sessionId,

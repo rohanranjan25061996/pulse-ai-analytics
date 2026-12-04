@@ -7,12 +7,14 @@ Pulse is a product analytics platform built with Next.js, NestJS, PostgreSQL, Pr
 - GitHub OAuth sign-in, organizations, projects, roles, and email-bound invitations.
 - Project ingestion keys, a server-side TypeScript SDK, event validation, idempotency, and rate limits.
 - PostgreSQL event storage, daily aggregates, and 90-day raw event and visitor-identity retention.
-- Project-scoped overview, event explorer, user profiles, live activity, saved funnels, retention cohorts, and preset user segments.
+- Project-scoped overview, event explorer, user profiles, live activity, saved funnels, retention cohorts, configurable user segments, saved reports, and virtualized user lists.
+- CSV export, an approximate country-level activity map, team role management, audit logs, notification preferences, and queue replay controls.
+- Immutable event schema versions with optional property/type validation.
 - Authenticated Socket.IO project subscriptions with Redis-backed event batching.
 - Analytics questions with explainable results. Optional OpenAI intent classification maps questions to supported metrics and periods; Pulse calculates all analytics from its own database. Event records and results are not sent to OpenAI.
 - Demo mode when authentication and database credentials are not configured.
 
-Device, browser, platform, session, and country analytics require applications to send those optional event fields. Pulse does not infer location from IP addresses.
+Device, browser, platform, session, and country analytics require applications to send those optional event fields. Pulse does not infer location from IP addresses. The geographic visualization uses approximate country centroids, not precise user locations.
 
 ## Requirements
 
@@ -69,6 +71,7 @@ const pulse = new PulseClient(
 
 await pulse.track({
   eventName: "signup_completed",
+  schemaVersion: 1,
   userId: "user-123",
   sessionId: "session-456",
   platform: "web",
@@ -77,6 +80,8 @@ await pulse.track({
 ```
 
 Optional context includes `sessionId`, `platform`, `browser`, `deviceType`, and uppercase two-letter `country`. Supply only fields your application can collect accurately.
+
+Owners and admins can register immutable event schemas in the authenticated API under `/analytics/projects/:projectId/schemas`. Event names and versions are retained with each event; schema registration is optional, but when a schema version exists for an event name, ingestion validates required properties and their declared types.
 
 ## Common commands
 
@@ -92,15 +97,15 @@ npm run db:migrate
 npm run db:migrate:deploy
 ```
 
-## Not implemented yet
+## Remaining production work
 
-The following product features and operational safeguards remain planned:
+The local product now includes the workflows above. These capabilities still need production-grade integrations or further completion:
 
-- Configurable user segments, saved reports, CSV export, large-table virtualization, and a geographic map.
-- Fuller Help and Settings capabilities, including team-member role changes/removal, audit logs, and notifications.
-- Privacy and PII policy, event schema versioning, data deletion/export, and retention policies for backups.
-- CSRF, Content Security Policy (CSP), and security-header review; hardened deployment configuration; and broader abuse controls.
-- Queue dead-letter and replay operations, observability, service-level objectives (SLOs), and incident response.
-- Production readiness work such as backup/restore drills, load testing, deployment environments, and end-to-end browser coverage.
+- Notification preferences are stored, but email/in-app delivery channels are not integrated.
+- CSV exports are limited to 50,000 rows per request; large-scale exports still need background jobs and resumable pagination. User-table virtualization is implemented; other large tables and chart downsampling need further work.
+- Local PostgreSQL backup rotation is provided, but production encrypted/off-site backup retention, restore drills, and key recovery remain deployment responsibilities.
+- CSP currently permits inline scripts/styles for Next.js compatibility. Tighten this with a nonce-based policy before production deployment.
+- Security headers, same-origin checks for cookie-authenticated writes, ingestion/analytics rate limits, readiness probes, queue replay, and draft SLO/incident guidance are implemented. They still need independent security review, production monitoring/alerting, hardened deployment configuration, and broader abuse/load testing.
+- Production-grade privacy governance, legal review, end-to-end browser coverage, accessibility review, and operational incident exercises remain outstanding.
 
-This project is not yet production-ready for real customer data. Review privacy, security, retention, and operational requirements before deployment.
+See [Privacy and operations](./docs/privacy-and-operations.md) for the current event-handling policy, retention boundaries, backup procedure, security controls, queue operations, and incident-response guidance. Pulse is not yet production-ready for real customer data.

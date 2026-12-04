@@ -5,6 +5,9 @@ import type {
   EventDetail,
   EventExplorerOverview,
   AnalyticsAnswer,
+  CountryActivity,
+  SavedReport,
+  SavedUserSegment,
   RealtimeSnapshot,
   UserDetail,
   UserExplorerOverview,
@@ -52,6 +55,12 @@ export type OrganizationInvitation = {
   expiresAt: string;
   acceptedAt: string | null;
   createdAt: string;
+};
+
+export type NotificationPreferences = {
+  emailProductUpdates: boolean;
+  emailWeeklySummary: boolean;
+  inAppAnalyticsAlerts: boolean;
 };
 
 export type SavedFunnel = {
@@ -105,6 +114,68 @@ export function getOrganizationMembers(organizationId: string) {
   return getJson<OrganizationMember[]>(
     `/organizations/${encodeURIComponent(organizationId)}/members`,
   );
+}
+
+export async function updateOrganizationMemberRole(
+  organizationId: string,
+  userId: string,
+  role: "ADMIN" | "ANALYST" | "VIEWER",
+) {
+  const response = await fetch(
+    `${API_URL}/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(userId)}`,
+    {
+      method: "PATCH",
+      cache: "no-store",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ role }),
+    },
+  );
+  if (!response.ok) throw new Error(`Member role update failed with HTTP ${response.status}`);
+}
+
+export async function removeOrganizationMember(organizationId: string, userId: string) {
+  const response = await fetch(
+    `${API_URL}/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(userId)}`,
+    { method: "DELETE", cache: "no-store", credentials: "include" },
+  );
+  if (!response.ok) throw new Error(`Member removal failed with HTTP ${response.status}`);
+}
+
+export function getOrganizationAuditLogs(organizationId: string) {
+  return getJson<Array<{
+    id: string;
+    action: string;
+    targetType: string;
+    targetId: string | null;
+    details: Record<string, unknown>;
+    createdAt: string;
+    actor: { name: string | null; email: string } | null;
+  }>>(`/organizations/${encodeURIComponent(organizationId)}/audit-logs`);
+}
+
+export function getNotificationPreferences(organizationId: string) {
+  return getJson<NotificationPreferences>(
+    `/organizations/${encodeURIComponent(organizationId)}/notification-preferences`,
+  );
+}
+
+export async function updateNotificationPreferences(
+  organizationId: string,
+  preferences: NotificationPreferences,
+) {
+  const response = await fetch(
+    `${API_URL}/organizations/${encodeURIComponent(organizationId)}/notification-preferences`,
+    {
+      method: "PUT",
+      cache: "no-store",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(preferences),
+    },
+  );
+  if (!response.ok) throw new Error(`Notification preferences update failed with HTTP ${response.status}`);
+  return response.json() as Promise<NotificationPreferences>;
 }
 
 export function getOrganizationInvitations(organizationId: string) {
@@ -182,14 +253,153 @@ export function getProjectUsers(
   from?: string,
   to?: string,
   search?: string,
-  segment?: "all" | "signup-no-purchase" | "repeat-purchaser" | "inactive-30d",
+  segment?: string,
+  page = 1,
+  pageSize = 100,
 ) {
   const query = new URLSearchParams(rangeQuery(range, from, to));
   if (search?.trim()) query.set("search", search.trim());
   if (segment && segment !== "all") query.set("segment", segment);
+  query.set("page", String(page));
+  query.set("pageSize", String(pageSize));
   return getJson<UserExplorerOverview>(
     `/analytics/projects/${encodeURIComponent(projectId)}/users?${query.toString()}`,
   );
+}
+
+export function getProjectSegments(projectId: string) {
+  return getJson<SavedUserSegment[]>(`/analytics/projects/${encodeURIComponent(projectId)}/segments`);
+}
+
+export async function saveProjectSegment(
+  projectId: string,
+  input: { name: string; criteria: Record<string, unknown> },
+  segmentId?: string,
+) {
+  const response = await fetch(
+    `${API_URL}/analytics/projects/${encodeURIComponent(projectId)}/segments${segmentId ? `/${encodeURIComponent(segmentId)}` : ""}`,
+    {
+      method: segmentId ? "PATCH" : "POST",
+      cache: "no-store",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+  if (!response.ok) throw new Error(`Segment save failed with HTTP ${response.status}`);
+  return response.json() as Promise<SavedUserSegment>;
+}
+
+export async function deleteProjectSegment(projectId: string, segmentId: string) {
+  const response = await fetch(
+    `${API_URL}/analytics/projects/${encodeURIComponent(projectId)}/segments/${encodeURIComponent(segmentId)}`,
+    { method: "DELETE", cache: "no-store", credentials: "include" },
+  );
+  if (!response.ok) throw new Error(`Segment delete failed with HTTP ${response.status}`);
+}
+
+export function getProjectReports(projectId: string) {
+  return getJson<SavedReport[]>(`/analytics/projects/${encodeURIComponent(projectId)}/reports`);
+}
+
+export function getProjectReportResults(projectId: string, reportId: string) {
+  return getJson<{ report: Pick<SavedReport, "id" | "name">; data: unknown }>(
+    `/analytics/projects/${encodeURIComponent(projectId)}/reports/${encodeURIComponent(reportId)}/results`,
+  );
+}
+
+export async function saveProjectReport(
+  projectId: string,
+  input: { name: string; range: SavedReport["config"]["range"]; reportType: SavedReport["config"]["reportType"] },
+  reportId?: string,
+) {
+  const response = await fetch(
+    `${API_URL}/analytics/projects/${encodeURIComponent(projectId)}/reports${reportId ? `/${encodeURIComponent(reportId)}` : ""}`,
+    {
+      method: reportId ? "PATCH" : "POST",
+      cache: "no-store",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+  if (!response.ok) throw new Error(`Report save failed with HTTP ${response.status}`);
+  return response.json() as Promise<SavedReport>;
+}
+
+export async function deleteProjectReport(projectId: string, reportId: string) {
+  const response = await fetch(
+    `${API_URL}/analytics/projects/${encodeURIComponent(projectId)}/reports/${encodeURIComponent(reportId)}`,
+    { method: "DELETE", cache: "no-store", credentials: "include" },
+  );
+  if (!response.ok) throw new Error(`Report delete failed with HTTP ${response.status}`);
+}
+
+export function getProjectGeography(projectId: string) {
+  return getJson<CountryActivity[]>(`/analytics/projects/${encodeURIComponent(projectId)}/geography`);
+}
+
+export async function downloadProjectEventsCsv(projectId: string) {
+  const response = await fetch(
+    `${API_URL}/analytics/projects/${encodeURIComponent(projectId)}/export/events.csv`,
+    { cache: "no-store", credentials: "include" },
+  );
+  if (!response.ok) throw new Error(`CSV export failed with HTTP ${response.status}`);
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "pulse-events.csv";
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function downloadProjectUserCsv(projectId: string, userId: string) {
+  const response = await fetch(
+    `${API_URL}/analytics/projects/${encodeURIComponent(projectId)}/users/${encodeURIComponent(userId)}/export.csv`,
+    { cache: "no-store", credentials: "include" },
+  );
+  if (!response.ok) throw new Error(`User data export failed with HTTP ${response.status}`);
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `pulse-user-${userId}.csv`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+export function getProjectFailedJobs(projectId: string) {
+  return getJson<Array<{ id: string; name: string; failedAt: string | null; attemptsMade: number; maxAttempts: number }>>(
+    `/analytics/projects/${encodeURIComponent(projectId)}/queue/failed`,
+  );
+}
+
+export async function retryProjectFailedJob(projectId: string, jobId: string) {
+  const response = await fetch(
+    `${API_URL}/analytics/projects/${encodeURIComponent(projectId)}/queue/failed/${encodeURIComponent(jobId)}/retry`,
+    { method: "POST", cache: "no-store", credentials: "include" },
+  );
+  if (!response.ok) throw new Error(`Queue replay failed with HTTP ${response.status}`);
+}
+
+export function getApiReadiness() {
+  return getJson<{
+    status: string;
+    checks: Record<string, string>;
+    workerHeartbeat: string;
+    queue: Record<string, number>;
+    timestamp: string;
+  }>("/health/ready");
+}
+
+export async function deleteProjectUserData(projectId: string, userId: string) {
+  const response = await fetch(
+    `${API_URL}/analytics/projects/${encodeURIComponent(projectId)}/users/${encodeURIComponent(userId)}/data`,
+    { method: "DELETE", cache: "no-store", credentials: "include" },
+  );
+  if (!response.ok) throw new Error(`User data deletion failed with HTTP ${response.status}`);
+  return response.json() as Promise<{ deletedEvents: number }>;
 }
 
 export function getProjectRetention(projectId: string) {

@@ -1,5 +1,6 @@
 import {
   IsDateString,
+  IsInt,
   IsIn,
   IsObject,
   IsOptional,
@@ -7,6 +8,8 @@ import {
   IsUUID,
   Matches,
   MaxLength,
+  Max,
+  Min,
 } from "class-validator";
 
 export class IngestEventDto {
@@ -17,6 +20,12 @@ export class IngestEventDto {
   @MaxLength(100)
   @Matches(/^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/)
   eventName!: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  schemaVersion?: number;
 
   @IsDateString()
   occurredAt!: string;

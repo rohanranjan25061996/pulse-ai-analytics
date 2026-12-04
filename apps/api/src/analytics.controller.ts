@@ -4,6 +4,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpException,
+  HttpStatus,
   NotFoundException,
   Param,
   Patch,
@@ -33,10 +35,20 @@ import type {
   FunnelResult,
   RetentionCohort,
 } from "@pulse/shared";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsString, MaxLength, MinLength } from "class-validator";
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsObject,
+  IsString,
+  MaxLength,
+  MinLength,
+} from "class-validator";
 import { AuthSessionGuard } from "./auth/session.guard";
 import { ProjectMembershipGuard } from "./analytics/project-membership.guard";
 import { PrismaService } from "./prisma.service";
+import { IngestionQueueService } from "./ingestion/ingestion-queue.service";
 import {
   ANALYTICS_INTENT_RESOLVER,
   type AnalyticsIntentResolver,
@@ -200,6 +212,80 @@ export class AskAnalyticsDto {
   question!: string;
 }
 
+export class SaveUserSegmentDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(100)
+  name!: string;
+
+  @IsObject()
+  criteria!: Record<string, unknown>;
+}
+
+export class SaveReportDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(100)
+  name!: string;
+
+  @IsIn(["24h", "7d", "30d", "90d"])
+  range!: "24h" | "7d" | "30d" | "90d";
+
+  @IsIn(["overview", "events", "users", "retention"])
+  reportType!: "overview" | "events" | "users" | "retention";
+}
+
+type UserSegmentCriteria = {
+  eventName?: string;
+  country?: string;
+  platform?: "web" | "ios" | "android" | "server";
+  deviceType?: string;
+  minEvents?: number;
+  inactiveDays?: number;
+};
+
+function validateUserSegmentCriteria(value: Record<string, unknown>): UserSegmentCriteria {
+  const allowed = new Set(["eventName", "country", "platform", "deviceType", "minEvents", "inactiveDays"]);
+  if (Object.keys(value).some((key) => !allowed.has(key))) {
+    throw new BadRequestException("Segment criteria contains unsupported fields");
+  }
+  if (
+    value.eventName !== undefined &&
+    (typeof value.eventName !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,99}$/.test(value.eventName))
+  ) {
+    throw new BadRequestException("Segment eventName must be a valid tracked event name");
+  }
+  if (value.country !== undefined && (typeof value.country !== "string" || !/^[A-Z]{2}$/.test(value.country))) {
+    throw new BadRequestException("Segment country must be an uppercase two-letter code");
+  }
+  if (value.platform !== undefined && !["web", "ios", "android", "server"].includes(String(value.platform))) {
+    throw new BadRequestException("Segment platform is unsupported");
+  }
+  if (
+    value.deviceType !== undefined &&
+    (typeof value.deviceType !== "string" || value.deviceType.length < 1 || value.deviceType.length > 80)
+  ) {
+    throw new BadRequestException("Segment deviceType must be 1 to 80 characters");
+  }
+  for (const key of ["minEvents", "inactiveDays"] as const) {
+    const item = value[key];
+    if (item !== undefined && (typeof item !== "number" || !Number.isInteger(item) || item < 1 || item > 3650)) {
+      throw new BadRequestException(`Segment ${key} must be an integer from 1 to 3650`);
+    }
+  }
+  if (value.minEvents !== undefined && value.inactiveDays !== undefined) {
+    throw new BadRequestException("A segment can define minEvents or inactiveDays, not both");
+  }
+  return {
+    ...(typeof value.eventName === "string" ? { eventName: value.eventName } : {}),
+    ...(typeof value.country === "string" ? { country: value.country } : {}),
+    ...(typeof value.platform === "string" ? { platform: value.platform as UserSegmentCriteria["platform"] } : {}),
+    ...(typeof value.deviceType === "string" ? { deviceType: value.deviceType } : {}),
+    ...(typeof value.minEvents === "number" ? { minEvents: value.minEvents } : {}),
+    ...(typeof value.inactiveDays === "number" ? { inactiveDays: value.inactiveDays } : {}),
+  };
+}
+
 const demoOverview: AnalyticsOverview = {
   dataMode: "demo",
   updatedAt: new Date().toISOString(),
@@ -329,6 +415,9 @@ export class AnalyticsController {
     @Optional()
     @Inject(ANALYTICS_INTENT_RESOLVER)
     private readonly resolveIntent: AnalyticsIntentResolver = async () => null,
+    @Optional()
+    @Inject(IngestionQueueService)
+    private readonly ingestionQueue?: IngestionQueueService,
   ) {}
 
   @Get("overview")
@@ -648,12 +737,48 @@ export class AnalyticsController {
     @Query("to") toValue?: string,
     @Query("search") search = "",
     @Query("segment") segment = "all",
+    @Query("page") pageValue = "1",
+    @Query("pageSize") pageSizeValue = "100",
   ): Promise<UserExplorerOverview> {
     const selection = selectRange(range, fromValue, toValue);
     const normalizedSearch = search.trim();
+    const page = Math.max(1, Math.min(10_000, Number.parseInt(pageValue, 10) || 1));
+    const pageSize = Math.max(1, Math.min(500, Number.parseInt(pageSizeValue, 10) || 100));
+    const criteriaConditions: Prisma.Sql[] = [];
     if (!["all", "signup-no-purchase", "repeat-purchaser", "inactive-30d"].includes(segment)) {
-      throw new BadRequestException("Unsupported user segment");
+      const savedSegment = await this.prisma.userSegment.findFirst({
+        where: { id: segment, projectId },
+        select: { criteria: true },
+      });
+      if (!savedSegment || !savedSegment.criteria || typeof savedSegment.criteria !== "object" || Array.isArray(savedSegment.criteria)) {
+        throw new BadRequestException("Unsupported user segment");
+      }
+      const criteria = validateUserSegmentCriteria(Object.fromEntries(Object.entries(savedSegment.criteria)));
+      if (criteria.eventName) criteriaConditions.push(Prisma.sql`e."eventName" = ${criteria.eventName}`);
+      if (criteria.country) criteriaConditions.push(Prisma.sql`e."country" = ${criteria.country}`);
+      if (criteria.platform) criteriaConditions.push(Prisma.sql`e."platform" = ${criteria.platform}`);
+      if (criteria.deviceType) criteriaConditions.push(Prisma.sql`e."deviceType" = ${criteria.deviceType}`);
+      if (criteria.minEvents) {
+        criteriaConditions.push(Prisma.sql`(
+          SELECT COUNT(*) FROM "AnalyticsEvent" matching
+          WHERE matching."projectId" = e."projectId"
+            AND COALESCE(NULLIF(matching."userId", ''), matching."anonymousId")
+              = COALESCE(NULLIF(e."userId", ''), e."anonymousId")
+        ) >= ${criteria.minEvents}`);
+      }
+      if (criteria.inactiveDays) {
+        criteriaConditions.push(Prisma.sql`NOT EXISTS (
+          SELECT 1 FROM "AnalyticsEvent" recent
+          WHERE recent."projectId" = e."projectId"
+            AND COALESCE(NULLIF(recent."userId", ''), recent."anonymousId")
+              = COALESCE(NULLIF(e."userId", ''), e."anonymousId")
+            AND recent."occurredAt" >= NOW() - (${criteria.inactiveDays} * INTERVAL '1 day')
+        )`);
+      }
     }
+    const customSegmentFilter = criteriaConditions.length
+      ? Prisma.sql`AND ${Prisma.join(criteriaConditions, " AND ")}`
+      : Prisma.empty;
     const segmentFilter = segment === "signup-no-purchase"
       ? Prisma.sql`AND EXISTS (
           SELECT 1 FROM "AnalyticsEvent" signup
@@ -700,7 +825,7 @@ export class AnalyticsController {
           OR u."email" ILIKE ${`%${normalizedSearch}%`}
         )`
       : Prisma.empty;
-    const [metrics, totalUserRows, userRows] = await Promise.all([
+    const [metrics, totalUserRows, matchedUserRows, userRows] = await Promise.all([
       this.getWindowMetrics(projectId, selection.from, selection.to),
       this.prisma.$queryRaw<Array<{ totalUsers: number }>>(
         Prisma.sql`
@@ -708,6 +833,20 @@ export class AnalyticsController {
           FROM "AnalyticsEvent"
           WHERE "projectId" = ${projectId}
             AND COALESCE(NULLIF("userId", ''), "anonymousId") IS NOT NULL
+        `,
+      ),
+      this.prisma.$queryRaw<Array<{ totalUsers: number }>>(
+        Prisma.sql`
+          SELECT COUNT(DISTINCT COALESCE(NULLIF(e."userId", ''), e."anonymousId"))::int AS "totalUsers"
+          FROM "AnalyticsEvent" e
+          LEFT JOIN "User" u ON u."id" = NULLIF(e."userId", '')
+          WHERE e."projectId" = ${projectId}
+            AND e."occurredAt" >= ${selection.from}
+            AND e."occurredAt" < ${selection.to}
+            AND COALESCE(NULLIF(e."userId", ''), e."anonymousId") IS NOT NULL
+            ${segmentFilter}
+            ${customSegmentFilter}
+            ${searchFilter}
         `,
       ),
       this.prisma.$queryRaw<RawUser[]>(
@@ -737,16 +876,21 @@ export class AnalyticsController {
             AND e."occurredAt" < ${selection.to}
             AND COALESCE(NULLIF(e."userId", ''), e."anonymousId") IS NOT NULL
             ${segmentFilter}
+            ${customSegmentFilter}
             ${searchFilter}
           GROUP BY COALESCE(NULLIF(e."userId", ''), e."anonymousId")
           ORDER BY MAX(e."occurredAt") DESC
-          LIMIT 100
+          LIMIT ${pageSize}
+          OFFSET ${(page - 1) * pageSize}
         `,
       ),
     ]);
 
     return {
       totalUsers: totalUserRows[0]?.totalUsers ?? 0,
+      totalMatchingUsers: matchedUserRows[0]?.totalUsers ?? 0,
+      page,
+      pageSize,
       activeUsers: metrics.activeUsers,
       newUsers: metrics.newUsers,
       returningUsers: Math.max(0, metrics.activeUsers - metrics.newUsers),
@@ -756,6 +900,151 @@ export class AnalyticsController {
         lastActive: new Date(user.lastActive).toISOString(),
       })),
     };
+  }
+
+  @Get("projects/:projectId/segments")
+  @UseGuards(AuthSessionGuard, ProjectMembershipGuard)
+  listUserSegments(@Param("projectId") projectId: string) {
+    return this.prisma.userSegment.findMany({
+      where: { projectId },
+      select: { id: true, name: true, criteria: true, createdAt: true, updatedAt: true },
+      orderBy: { updatedAt: "desc" },
+    });
+  }
+
+  @Post("projects/:projectId/segments")
+  @UseGuards(AuthSessionGuard, ProjectMembershipGuard)
+  async createUserSegment(
+    @Param("projectId") projectId: string,
+    @Body() input: SaveUserSegmentDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    await this.ensureFunnelWriteAccess(projectId, request.authUser.id);
+    const criteria = validateUserSegmentCriteria(input.criteria);
+    return this.prisma.userSegment.create({
+      data: { projectId, name: input.name.trim(), criteria },
+      select: { id: true, name: true, criteria: true, createdAt: true, updatedAt: true },
+    });
+  }
+
+  @Patch("projects/:projectId/segments/:segmentId")
+  @UseGuards(AuthSessionGuard, ProjectMembershipGuard)
+  async updateUserSegment(
+    @Param("projectId") projectId: string,
+    @Param("segmentId") segmentId: string,
+    @Body() input: SaveUserSegmentDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    await this.ensureFunnelWriteAccess(projectId, request.authUser.id);
+    const result = await this.prisma.userSegment.updateMany({
+      where: { id: segmentId, projectId },
+      data: { name: input.name.trim(), criteria: validateUserSegmentCriteria(input.criteria) },
+    });
+    if (result.count !== 1) throw new NotFoundException("User segment not found");
+    return this.prisma.userSegment.findUniqueOrThrow({
+      where: { id: segmentId },
+      select: { id: true, name: true, criteria: true, createdAt: true, updatedAt: true },
+    });
+  }
+
+  @Delete("projects/:projectId/segments/:segmentId")
+  @UseGuards(AuthSessionGuard, ProjectMembershipGuard)
+  async deleteUserSegment(
+    @Param("projectId") projectId: string,
+    @Param("segmentId") segmentId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    await this.ensureFunnelWriteAccess(projectId, request.authUser.id);
+    const result = await this.prisma.userSegment.deleteMany({ where: { id: segmentId, projectId } });
+    if (result.count !== 1) throw new NotFoundException("User segment not found");
+    return { deleted: true };
+  }
+
+  @Get("projects/:projectId/reports")
+  @UseGuards(AuthSessionGuard, ProjectMembershipGuard)
+  listReports(@Param("projectId") projectId: string) {
+    return this.prisma.savedReport.findMany({
+      where: { projectId },
+      select: { id: true, name: true, config: true, createdAt: true, updatedAt: true },
+      orderBy: { updatedAt: "desc" },
+    });
+  }
+
+  @Post("projects/:projectId/reports")
+  @UseGuards(AuthSessionGuard, ProjectMembershipGuard)
+  async createReport(
+    @Param("projectId") projectId: string,
+    @Body() input: SaveReportDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    await this.ensureFunnelWriteAccess(projectId, request.authUser.id);
+    return this.prisma.savedReport.create({
+      data: {
+        projectId,
+        name: input.name.trim(),
+        config: { range: input.range, reportType: input.reportType },
+      },
+      select: { id: true, name: true, config: true, createdAt: true, updatedAt: true },
+    });
+  }
+
+  @Patch("projects/:projectId/reports/:reportId")
+  @UseGuards(AuthSessionGuard, ProjectMembershipGuard)
+  async updateReport(
+    @Param("projectId") projectId: string,
+    @Param("reportId") reportId: string,
+    @Body() input: SaveReportDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    await this.ensureFunnelWriteAccess(projectId, request.authUser.id);
+    const result = await this.prisma.savedReport.updateMany({
+      where: { id: reportId, projectId },
+      data: { name: input.name.trim(), config: { range: input.range, reportType: input.reportType } },
+    });
+    if (result.count !== 1) throw new NotFoundException("Saved report not found");
+    return this.prisma.savedReport.findUniqueOrThrow({
+      where: { id: reportId },
+      select: { id: true, name: true, config: true, createdAt: true, updatedAt: true },
+    });
+  }
+
+  @Delete("projects/:projectId/reports/:reportId")
+  @UseGuards(AuthSessionGuard, ProjectMembershipGuard)
+  async deleteReport(
+    @Param("projectId") projectId: string,
+    @Param("reportId") reportId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    await this.ensureFunnelWriteAccess(projectId, request.authUser.id);
+    const result = await this.prisma.savedReport.deleteMany({ where: { id: reportId, projectId } });
+    if (result.count !== 1) throw new NotFoundException("Saved report not found");
+    return { deleted: true };
+  }
+
+  @Get("projects/:projectId/reports/:reportId/results")
+  @UseGuards(AuthSessionGuard, ProjectMembershipGuard)
+  async getReportResults(
+    @Param("projectId") projectId: string,
+    @Param("reportId") reportId: string,
+  ) {
+    const report = await this.prisma.savedReport.findFirst({
+      where: { id: reportId, projectId },
+      select: { id: true, name: true, config: true },
+    });
+    if (!report || !report.config || typeof report.config !== "object" || Array.isArray(report.config)) {
+      throw new NotFoundException("Saved report not found");
+    }
+    const config = Object.fromEntries(Object.entries(report.config));
+    const range = ["24h", "7d", "30d", "90d"].includes(String(config.range))
+      ? String(config.range)
+      : "7d";
+    const reportType = ["overview", "events", "users", "retention"].includes(String(config.reportType))
+      ? String(config.reportType)
+      : "overview";
+    if (reportType === "overview") return { report, data: await this.getProjectOverview(projectId, range) };
+    if (reportType === "events") return { report, data: await this.getProjectEvents(projectId, range) };
+    if (reportType === "users") return { report, data: await this.getProjectUsers(projectId, range) };
+    return { report, data: await this.getProjectRetention(projectId) };
   }
 
   @Get("projects/:projectId/retention")
@@ -969,7 +1258,21 @@ export class AnalyticsController {
   async askProjectAnalytics(
     @Param("projectId") projectId: string,
     @Body() input: AskAnalyticsDto,
+    @Req() request: AuthenticatedRequest,
   ): Promise<AnalyticsAnswer> {
+    if (
+      this.ingestionQueue &&
+      !(await this.ingestionQueue.consumeRateLimit(
+        `analytics-ask:${projectId}:${request.authUser.id}`,
+        10,
+        60,
+      ))
+    ) {
+      throw new HttpException(
+        "Analytics question limit reached; try again in one minute",
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     const question = input.question.trim().toLowerCase();
     const intent = await this.resolveIntent(input.question.trim());
     const selection = intent

@@ -5,10 +5,16 @@ import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
 import { json } from "express";
+import { securityMiddleware } from "./security.middleware";
 
 async function bootstrap() {
+  if (process.env.NODE_ENV === "production" && !process.env.WEB_ORIGIN) {
+    throw new Error("WEB_ORIGIN must be configured in production");
+  }
   const app = await NestFactory.create(AppModule, { bodyParser: false });
+  app.getHttpAdapter().getInstance().set("trust proxy", process.env.TRUST_PROXY === "true");
   app.use(json({ limit: "16kb" }));
+  app.use(securityMiddleware);
   app.setGlobalPrefix("");
   app.enableCors({
     origin: process.env.WEB_ORIGIN ?? "http://localhost:3000",

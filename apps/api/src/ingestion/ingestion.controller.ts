@@ -21,6 +21,50 @@ import { IngestionQueueService } from "./ingestion-queue.service";
 const MAX_PROPERTIES_BYTES = 8 * 1024;
 const MAX_FUTURE_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
+function validateAgainstSchema(
+  properties: Record<string, unknown>,
+  definition: unknown,
+) {
+  if (!definition || typeof definition !== "object" || Array.isArray(definition)) {
+    throw new BadRequestException("Registered event schema is invalid");
+  }
+  const record = Object.fromEntries(Object.entries(definition));
+  const propertyTypes = record.properties;
+  const required = record.required;
+  if (
+    !propertyTypes ||
+    typeof propertyTypes !== "object" ||
+    Array.isArray(propertyTypes) ||
+    !Array.isArray(required) ||
+    required.some((name) => typeof name !== "string")
+  ) {
+    throw new BadRequestException("Registered event schema is invalid");
+  }
+  const declared = Object.fromEntries(Object.entries(propertyTypes));
+  for (const name of required) {
+    if (!Object.hasOwn(properties, name)) {
+      throw new BadRequestException(`Missing required event property: ${name}`);
+    }
+  }
+  if (record.allowUnknownProperties !== true) {
+    const unknown = Object.keys(properties).find((name) => !Object.hasOwn(declared, name));
+    if (unknown) throw new BadRequestException(`Unknown event property: ${unknown}`);
+  }
+  for (const [name, type] of Object.entries(declared)) {
+    if (!Object.hasOwn(properties, name)) continue;
+    const value = properties[name];
+    const valid =
+      (type === "string" && typeof value === "string") ||
+      (type === "number" && typeof value === "number" && Number.isFinite(value)) ||
+      (type === "integer" && typeof value === "number" && Number.isInteger(value)) ||
+      (type === "boolean" && typeof value === "boolean") ||
+      (type === "object" && typeof value === "object" && value !== null && !Array.isArray(value)) ||
+      (type === "array" && Array.isArray(value)) ||
+      (type === "null" && value === null);
+    if (!valid) throw new BadRequestException(`Event property "${name}" must be of type ${String(type)}`);
+  }
+}
+
 @Controller("ingest")
 @UseGuards(ProjectApiKeyGuard)
 export class IngestionController {
@@ -58,6 +102,28 @@ export class IngestionController {
     ) {
       throw new BadRequestException("Revenue must be a number");
     }
+
+    const schemaVersion = body.schemaVersion ?? 1;
+    const [registeredVersions, eventSchema] = await Promise.all([
+      this.prisma.eventSchema.findMany({
+        where: { projectId, eventName: body.eventName },
+        select: { version: true },
+      }),
+      this.prisma.eventSchema.findUnique({
+        where: {
+          projectId_eventName_version: {
+            projectId,
+            eventName: body.eventName,
+            version: schemaVersion,
+          },
+        },
+        select: { propertiesSchema: true },
+      }),
+    ]);
+    if (registeredVersions.length && !eventSchema) {
+      throw new BadRequestException(`Event schema version ${schemaVersion} is not registered`);
+    }
+    if (eventSchema) validateAgainstSchema(body.properties, eventSchema.propertiesSchema);
 
     const occurredAt = new Date(body.occurredAt);
     if (occurredAt.getTime() > Date.now() + MAX_FUTURE_CLOCK_SKEW_MS) {
