@@ -22,7 +22,7 @@ Railway supplies `PORT` to the API. The application binds to it and keeps `API_P
 
 Import the same GitHub repository as a separate Vercel project. Set the project root directory to `apps/web` and enable inclusion of source files outside that directory. Set the install command to `cd ../.. && npm ci` and the build command to `cd ../.. && npm run db:generate && npm run build --workspace=@pulse/web`. This installs the npm workspaces from the repository root, generates Prisma Client for the Auth.js adapter, and builds the Next.js app from its workspace. Set the build-time `NEXT_PUBLIC_API_URL` to the public HTTPS API origin from Railway.
 
-For Railway's `@pulse/web` service, keep the root directory `/` and use `npm run build:web:railway` as the custom build command. Use `npm run start --workspace=@pulse/web` as the custom start command. Do not prefix either command with `cd`; Railway executes custom commands directly and may report `cd` as a missing executable.
+For Railway's `@pulse/web` service, keep the root directory `/`, set the Dockerfile path to `/Dockerfile.web`, and clear custom build and start commands so Railway uses the Dockerfile's build and `CMD`. The Dockerfile builds the app and verifies `.next/BUILD_ID` in the same image that runs `next start`. Make sure `NEXT_PUBLIC_API_URL` is set in the web service so Railway provides it during the Docker build.
 
 Set the following server-side Vercel environment variables for Production:
 
