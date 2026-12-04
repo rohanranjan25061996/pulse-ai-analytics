@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "start": "npm run start:prod --workspace=@pulse/api",
+    "build:web:railway": "npm run db:generate && npm run build --workspace=@pulse/web",
     "dev": "concurrently -n web,api -c blue,green \"npm run dev --workspace=@pulse/web\" \"npm run start:dev --workspace=@pulse/api\"",
     "worker": "npm run start:worker --workspace=@pulse/api",
     "build": "npm run build --workspace=@pulse/api && npm run build --workspace=@pulse/web",
