@@ -30,10 +30,10 @@ export async function processIngestEvent(
   const revenue = event.properties.revenue;
   const revenueValue = typeof revenue === "number" ? revenue : 0;
 
-  try {
-    await prisma.$transaction(async (transaction) => {
-      await transaction.analyticsEvent.create({
-        data: {
+  await prisma.$transaction(async (transaction) => {
+    const insertedEvent = await transaction.analyticsEvent.createMany({
+      data: [
+        {
           projectId,
           idempotencyKey: event.eventId,
           eventName: event.eventName,
@@ -42,40 +42,35 @@ export async function processIngestEvent(
           occurredAt,
           properties: event.properties as Prisma.InputJsonValue,
         },
-      });
-
-      const newVisitor =
-        identityHash &&
-        (await transaction.dailyVisitor.createMany({
-          data: [{ projectId, day, identityHash }],
-          skipDuplicates: true,
-        })).count === 1;
-
-      await transaction.analyticsDailyAggregate.upsert({
-        where: { projectId_day: { projectId, day } },
-        create: {
-          projectId,
-          day,
-          events: 1,
-          visitors: Number(newVisitor),
-          signups: Number(isSignup),
-          revenue: revenueValue,
-        },
-        update: {
-          events: { increment: 1 },
-          visitors: { increment: Number(newVisitor) },
-          signups: { increment: Number(isSignup) },
-          revenue: { increment: revenueValue },
-        },
-      });
+      ],
+      skipDuplicates: true,
     });
-  } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      return;
-    }
-    throw error;
-  }
+
+    if (insertedEvent.count === 0) return;
+
+    const newVisitor =
+      identityHash &&
+      (await transaction.dailyVisitor.createMany({
+        data: [{ projectId, day, identityHash }],
+        skipDuplicates: true,
+      })).count === 1;
+
+    await transaction.analyticsDailyAggregate.upsert({
+      where: { projectId_day: { projectId, day } },
+      create: {
+        projectId,
+        day,
+        events: 1,
+        visitors: Number(newVisitor),
+        signups: Number(isSignup),
+        revenue: revenueValue,
+      },
+      update: {
+        events: { increment: 1 },
+        visitors: { increment: Number(newVisitor) },
+        signups: { increment: Number(isSignup) },
+        revenue: { increment: revenueValue },
+      },
+    });
+  });
 }
