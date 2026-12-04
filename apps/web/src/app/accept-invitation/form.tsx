@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+const API_URL = "/api/pulse";
 
 export function AcceptInvitationForm({ token }: { token: string }) {
   const [message, setMessage] = useState("");

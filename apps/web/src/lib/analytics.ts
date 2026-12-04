@@ -14,7 +14,8 @@ import type {
 } from "@pulse/shared";
 import { io } from "socket.io-client";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+const API_URL = "/api/pulse";
+const SOCKET_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
 export interface WorkspaceOrganization {
   id: string;
@@ -479,7 +480,7 @@ export async function askProjectAnalytics(projectId: string, question: string) {
 }
 
 export function connectRealtime() {
-  return io(API_URL, { withCredentials: true, transports: ["websocket", "polling"] });
+  return io(SOCKET_URL, { withCredentials: true, transports: ["websocket", "polling"] });
 }
 
 export async function listProjectKeys(organizationId: string, projectId: string) {

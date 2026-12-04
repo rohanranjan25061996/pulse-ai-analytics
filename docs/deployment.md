@@ -32,6 +32,8 @@ Set these variables on the Railway `@pulse/web` service:
 - `NEXT_PUBLIC_API_URL`: the public HTTPS API origin. This value is embedded in the web build, so redeploy after changing it.
 - The Auth.js configuration trusts the Railway proxy host headers. Set the API's `WEB_ORIGIN` to this same exact web origin.
 
+Browser HTTP API calls are proxied through the web service at `/api/pulse/*`, which forwards the Auth.js session cookie to the API. This is required when the web and API have separate Railway hostnames; browser cookies are not shared across those hosts. Keep `NEXT_PUBLIC_API_URL` configured for the API origin and the realtime socket connection.
+
 Set the GitHub OAuth callback URL to `https://<production-web-domain>/api/auth/callback/github`. Do not reuse local OAuth credentials or commit any production secret. If Vercel's database URL is distinct from Railway's private URL, use the same database and schema through its supported public TLS endpoint or a managed connection pooler.
 
 ## Initial rollout and checks
