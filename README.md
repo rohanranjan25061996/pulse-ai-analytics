@@ -69,6 +69,7 @@ npm run dev
 npm run build
 npm run typecheck
 npm run lint
+npm test
 npm run db:generate
 npm run db:migrate
 npm run db:seed
@@ -139,7 +140,7 @@ Redis (:6379) is reserved for future cache, rate limits, and queue coordination.
 - [x] PostgreSQL/Redis local infrastructure configuration.
 - [x] Prisma domain schema and initial migration foundation.
 - [x] Shared API contracts.
-- [ ] CI workflow and automated test coverage.
+- [x] GitHub Actions quality workflow and initial API controller tests.
 
 ### Milestone 2 — Real product data
 
