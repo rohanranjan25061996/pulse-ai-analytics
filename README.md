@@ -2,6 +2,14 @@
 
 Pulse is a product analytics platform built with Next.js, NestJS, PostgreSQL, Prisma, Redis, and BullMQ. It supports authenticated workspaces and projects, server-side event ingestion, analytics dashboards, and batched real-time activity.
 
+🚀 Live Demo
+
+Open Pulse Analytics
+
+Try the live application on your desktop or scan the QR code below to open it on your mobile device.
+
+<p align="center">   <a href="https://pulseweb-production-7d2c83a2.up.railway.app/">     <img src="docs/assets/pulse-live-qr.png" alt="Scan to open Pulse Analytics" width="220" />   </a>   <br />   <strong>Scan to explore Pulse on mobile</strong> </p>
+
 ## Features
 
 - GitHub OAuth sign-in, organizations, projects, roles, and email-bound invitations.
