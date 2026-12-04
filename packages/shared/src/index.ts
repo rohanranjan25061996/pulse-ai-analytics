@@ -21,5 +21,5 @@ export interface AnalyticsOverview {
   metrics: Metric[];
   series: AnalyticsPoint[];
   updatedAt: string;
-  dataMode: "demo";
+  dataMode: "demo" | "live";
 }

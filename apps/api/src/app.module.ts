@@ -4,10 +4,34 @@ import { AuthController } from "./auth/auth.controller";
 import { HealthController } from "./health.controller";
 import { RealtimeGateway } from "./realtime.gateway";
 import { PrismaService } from "./prisma.service";
-import { AuthSessionGuard } from "./auth/session.guard";
+import {
+  AuthSessionGuard,
+  OrganizationMembershipGuard,
+} from "./auth/session.guard";
+import { OrganizationsController } from "./organizations/organizations.controller";
+import { InvitationsController } from "./organizations/invitations.controller";
+import { IngestionController } from "./ingestion/ingestion.controller";
+import { ProjectApiKeyGuard } from "./ingestion/project-api-key.guard";
+import { IngestionQueueService } from "./ingestion/ingestion-queue.service";
+import { ProjectMembershipGuard } from "./analytics/project-membership.guard";
 
 @Module({
-  controllers: [HealthController, AnalyticsController, AuthController],
-  providers: [RealtimeGateway, PrismaService, AuthSessionGuard],
+  controllers: [
+    HealthController,
+    AnalyticsController,
+    AuthController,
+    OrganizationsController,
+    InvitationsController,
+    IngestionController,
+  ],
+  providers: [
+    RealtimeGateway,
+    PrismaService,
+    AuthSessionGuard,
+    OrganizationMembershipGuard,
+    ProjectApiKeyGuard,
+    IngestionQueueService,
+    ProjectMembershipGuard,
+  ],
 })
 export class AppModule {}

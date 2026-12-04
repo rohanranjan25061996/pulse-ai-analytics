@@ -1,0 +1,81 @@
+import { createHash } from "node:crypto";
+import { Prisma, PrismaClient } from "@prisma/client";
+import type { IngestEventDto } from "./ingest-event.dto";
+
+export interface AnalyticsIngestJob {
+  projectId: string;
+  event: IngestEventDto;
+}
+
+export async function processIngestEvent(
+  prisma: PrismaClient,
+  { projectId, event }: AnalyticsIngestJob,
+) {
+  const occurredAt = new Date(event.occurredAt);
+  const day = new Date(
+    Date.UTC(
+      occurredAt.getUTCFullYear(),
+      occurredAt.getUTCMonth(),
+      occurredAt.getUTCDate(),
+    ),
+  );
+  const visitorId = event.userId ?? event.anonymousId;
+  const identityHash = visitorId
+    ? createHash("sha256")
+        .update(`${projectId}:${day.toISOString()}:${visitorId}`)
+        .digest("hex")
+    : null;
+  const normalizedName = event.eventName.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const isSignup = ["signup", "signupcompleted", "usercreated"].includes(normalizedName);
+  const revenue = event.properties.revenue;
+  const revenueValue = typeof revenue === "number" ? revenue : 0;
+
+  try {
+    await prisma.$transaction(async (transaction) => {
+      await transaction.analyticsEvent.create({
+        data: {
+          projectId,
+          idempotencyKey: event.eventId,
+          eventName: event.eventName,
+          anonymousId: event.anonymousId,
+          userId: event.userId,
+          occurredAt,
+          properties: event.properties as Prisma.InputJsonValue,
+        },
+      });
+
+      const newVisitor =
+        identityHash &&
+        (await transaction.dailyVisitor.createMany({
+          data: [{ projectId, day, identityHash }],
+          skipDuplicates: true,
+        })).count === 1;
+
+      await transaction.analyticsDailyAggregate.upsert({
+        where: { projectId_day: { projectId, day } },
+        create: {
+          projectId,
+          day,
+          events: 1,
+          visitors: Number(newVisitor),
+          signups: Number(isSignup),
+          revenue: revenueValue,
+        },
+        update: {
+          events: { increment: 1 },
+          visitors: { increment: Number(newVisitor) },
+          signups: { increment: Number(isSignup) },
+          revenue: { increment: revenueValue },
+        },
+      });
+    });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      return;
+    }
+    throw error;
+  }
+}

@@ -8,7 +8,16 @@ const githubConfigured = Boolean(
   process.env.AUTH_GITHUB_SECRET,
 );
 
-export default function SignInPage() {
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ returnTo?: string }>;
+}) {
+  const { returnTo } = await searchParams;
+  const redirectTo =
+    returnTo?.startsWith("/") && !returnTo.startsWith("//")
+      ? returnTo
+      : "/";
   return (
     <main className="auth-page">
       <section className="auth-card">
@@ -17,7 +26,7 @@ export default function SignInPage() {
           <form
             action={async () => {
               "use server";
-              await signIn("github", { redirectTo: "/" });
+              await signIn("github", { redirectTo });
             }}
           >
             <button type="submit">Continue with GitHub</button>

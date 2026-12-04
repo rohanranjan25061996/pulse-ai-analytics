@@ -25,6 +25,7 @@ export default async function HomePage() {
     <Dashboard
       userName={session?.user?.name ?? session?.user?.email ?? "Rohan Ranjan"}
       onSignOut={authConfigured ? signOutAction : undefined}
+      liveMode={authConfigured}
     />
   );
 }

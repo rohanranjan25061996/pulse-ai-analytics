@@ -9,7 +9,32 @@ on:
 jobs:
   quality:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pulse
+          POSTGRES_PASSWORD: pulse
+          POSTGRES_DB: pulse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pulse -d pulse"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
+      REDIS_URL: redis://localhost:6379
+      MILESTONE2_INTEGRATION_TESTS: "1"
       DATABASE_URL: postgresql://pulse:pulse_dev_password@localhost:5432/pulse?schema=public
     steps:
       - uses: actions/checkout@v4
@@ -19,6 +44,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run db:generate
+      - run: npm run db:migrate:deploy
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test

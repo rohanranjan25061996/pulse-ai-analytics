@@ -2,7 +2,7 @@
 
 Pulse is a local-development foundation for a SaaS product analytics platform. It currently includes a Next.js dashboard with demo metrics, a NestJS API with health and demo analytics endpoints, a PostgreSQL/Prisma domain schema, Redis/PostgreSQL Compose configuration, and shared TypeScript contracts.
 
-> **Current status:** the dashboard and API run locally using demo data. The API does not yet read or write analytics data from PostgreSQL, Redis is not yet connected to the application, and authentication, authorization, tenant isolation, event ingestion, and production controls are not implemented. Do not use this starter with real customer data or expose it publicly.
+> **Current status:** Milestone 2 is implemented: GitHub OAuth sessions, organizations/projects and roles, email-bound manual invitations, hashed project ingestion keys, a server-side SDK, Redis/BullMQ event ingestion, PostgreSQL event storage and daily aggregates, 90-day raw-event retention, and project-scoped live dashboard queries. Demo mode remains available without credentials. CI is configured to apply migrations and run PostgreSQL/Redis-backed integration tests; local execution of those tests requires PostgreSQL and Redis. This is not yet production-ready for real customer data.
 
 ## Requirements
 
@@ -37,7 +37,7 @@ Generate `AUTH_SECRET` with `openssl rand -base64 32`. Create a GitHub OAuth App
 
 ### Run the demo without a database
 
-The current dashboard and demo API endpoints do not require PostgreSQL or Redis:
+Demo dashboard and health/demo API endpoints work without PostgreSQL or Redis. Auth.js login, organization/project workflows, live analytics, and ingestion require PostgreSQL; ingestion also requires Redis and the worker:
 
 ```bash
 npm run dev
@@ -48,6 +48,7 @@ Open:
 - Dashboard: http://localhost:3000
 - API health: http://localhost:4000/health
 - Demo analytics: http://localhost:4000/analytics/overview
+- Sign-in: http://localhost:3000/sign-in (GitHub OAuth must be configured)
 
 `npm run dev` starts both the web app and API. Do not start it in multiple terminals; that can cause `EADDRINUSE` errors on ports 3000 or 4000.
 
@@ -62,7 +63,19 @@ npm run db:migrate
 npm run db:seed
 ```
 
-PostgreSQL is exposed on port 5432 and Redis on port 6379. The initial Prisma schema and migration define organizations, users, memberships, projects, and analytics events. The current demo API still returns in-memory sample metrics.
+PostgreSQL is exposed on port 5432 and Redis on port 6379. Apply all migrations and seed the local database with the commands above. Run the authenticated app and queue worker in separate terminals:
+
+```bash
+# Terminal 1: web and API
+npm run dev
+
+# Terminal 2: Redis-backed event worker
+npm run worker
+```
+
+GitHub OAuth and `AUTH_SECRET` must be configured in `apps/web/.env.local` for sign-in and live mode. Auth.js uses PostgreSQL sessions; the first sign-in provisions a personal organization with OWNER membership.
+
+The worker is required to persist accepted ingestion jobs and update analytics. If it is stopped, events remain queued until it resumes. Redis enforces a 1,000-event/project/minute quota. Raw events and daily visitor identities are cleaned up after 90 days; daily aggregates remain.
 
 Stop the infrastructure with:
 
@@ -81,6 +94,7 @@ npm test
 npm audit
 npm run db:generate
 npm run db:migrate
+npm run db:migrate:deploy
 npm run db:seed
 docker compose logs -f postgres
 ```
@@ -93,6 +107,7 @@ apps/
   api/       NestJS REST and Socket.IO API
 packages/
   shared/    Browser/API TypeScript contracts; no server secrets or runtime dependencies
+  sdk/       Server-side @pulse/sdk event ingestion client
 ```
 
 ## Architecture
@@ -104,14 +119,15 @@ Browser
   |
   v
 Next.js App Router (apps/web :3000)
-  | REST fetch / Socket.IO client
+  | REST fetch with Auth.js session cookie
   v
 NestJS API (apps/api :4000)
-  | Prisma schema and migration (data access not yet wired into endpoints)
+  | Prisma tenant-scoped queries / Redis-backed ingestion queue
   v
-PostgreSQL (:5432)
-
-Redis (:6379) is reserved for future cache, rate limits, and queue coordination.
+PostgreSQL (:5432) <--- analytics worker ---> Redis/BullMQ (:6379)
+       ^                                          ^
+       |                                          |
+ persisted events and daily aggregates       SDK ingestion jobs
 ```
 
 ### Boundaries
@@ -120,24 +136,36 @@ Redis (:6379) is reserved for future cache, rate limits, and queue coordination.
 - `apps/api`: HTTP/WebSocket transport, request validation, and domain services.
 - `packages/shared`: contracts shared by browser and API. Keep it free of server-only secrets and runtime dependencies.
 
-### Target event and analytics flow
+### Event and analytics flow
 
-1. An SDK or server-side integration submits an event to an authenticated ingestion endpoint.
-2. The API validates the event envelope and tenant/project credentials.
-3. The event is accepted into a durable queue; expensive aggregation does not run synchronously in the ingestion request.
-4. Workers validate/enrich and persist events in partitioned storage.
-5. Aggregation jobs update query-friendly rollups.
-6. Dashboard queries use tenant-scoped aggregates. WebSocket events invalidate or increment visible metrics.
-7. The AI assistant receives only the minimum tenant-authorized aggregate context needed to answer a question.
+1. A server-side SDK sends an event with a project key and matching idempotency header to `POST /ingest/events`.
+2. The API validates payload size, timestamp, revenue, event ID, key, and per-project quota.
+3. BullMQ accepts the event; the independent worker persists it idempotently and updates daily event, visitor, signup, and revenue aggregates.
+4. Authenticated dashboard requests are scoped to projects belonging to an organization where the user is a member.
+5. A daily worker job deletes raw events and daily visitor identities older than 90 days.
 
-### Production decisions still required
+Example SDK usage (keep the ingestion key on a server; never expose it in browser code):
 
-- Tenant and project identity model, API-key lifecycle, and RBAC.
-- Event schema versioning, idempotency, quotas, and retention.
-- Queue selection, retry policy, and dead-letter strategy.
-- PostgreSQL partitioning or an analytical store when event volume justifies it.
-- Redis use cases, cache invalidation, and distributed rate limiting.
-- Observability, SLOs, backup/restore, and incident response.
+```ts
+import { PulseClient } from "@pulse/sdk";
+
+const pulse = new PulseClient(process.env.PULSE_INGESTION_KEY!);
+await pulse.track({
+  eventName: "signup_completed",
+  userId: "user-123",
+  properties: { plan: "starter", revenue: 19.5 },
+});
+```
+
+Key management routes are under `/organizations/:organizationId/projects/:projectId/keys`; the raw key is returned only when created and only its SHA-256 hash is stored. Invitation creation/listing/revocation is under `/organizations/:organizationId/invitations`; invitation links are manually shared, email-bound, single-use, and expire after seven days.
+
+### Production work still required
+
+- Privacy/PII policy, event schema versioning, data deletion/export, and retention for backups.
+- CSRF/CSP/security-header review, hardened deployment configuration, and broader abuse controls.
+- Queue dead-letter/replay operations, observability, SLOs, and incident response.
+- PostgreSQL partitioning or analytical storage when event volume justifies it.
+- Backups, restore drills, load tests, deployment environments, and end-to-end browser coverage.
 
 ## Implementation roadmap
 
@@ -151,15 +179,17 @@ Redis (:6379) is reserved for future cache, rate limits, and queue coordination.
 - [x] Shared API contracts.
 - [x] GitHub Actions quality workflow and initial API controller tests.
 
-### Milestone 2 — Real product data
+### Milestone 2 — Real product data (implemented; DB/Redis integration is CI-configured)
 
-- [ ] Complete organization, user, membership, and project model workflows.
-- [x] Secure authentication and session lifecycle foundation (GitHub OAuth and PostgreSQL sessions; authorization is still pending).
-- [ ] RBAC guards and tenant-isolation tests.
-- [ ] Project-scoped ingestion API and SDK.
-- [ ] Event validation, idempotency, quotas, and retention.
-- [ ] Durable worker/queue and aggregation pipeline.
-- [ ] Replace demo metrics with real dashboard queries.
+- [x] Organization, user, membership, and project model foundation.
+- [x] Secure authentication and session lifecycle foundation (GitHub OAuth and PostgreSQL sessions; deploy configuration is pending).
+- [x] Create a personal organization and OWNER membership for first-time sign-ins.
+- [x] Organization membership guards and basic role checks.
+- [x] Organization/project lifecycle, invitations, and tenant-isolation checks.
+- [x] Project-scoped ingestion API and server-side SDK.
+- [x] Event validation, idempotency, quotas, and 90-day raw-event retention.
+- [x] Durable worker/queue and daily aggregation pipeline.
+- [x] Project-scoped live dashboard queries, retaining demo mode when auth is not configured.
 
 ### Milestone 3 — Analytics experience
 
@@ -191,11 +221,11 @@ Redis (:6379) is reserved for future cache, rate limits, and queue coordination.
 
 ## Security baseline
 
-This starter must not handle real customer data until the following controls are implemented and reviewed:
+Milestone 2 implements baseline authentication and tenant membership checks, validated event input, project-key hashing/revocation, queue quotas, and raw-event retention. It is not a security certification or production-readiness guarantee. Before using real customer data, review and implement:
 
 - Keep secrets in server environment variables or a managed secret store.
 - Never expose database, Redis, or AI credentials to browser bundles.
-- Require authentication and tenant-scoped authorization on every customer-data endpoint.
+- Require authentication and tenant-scoped authorization on every customer-data endpoint; keep public demo and key-authenticated ingestion routes intentionally separate.
 - Validate all external input with explicit schemas and size limits.
 - Apply rate limits and abuse controls to ingestion and AI endpoints.
 - Use secure, HttpOnly, SameSite cookies for browser sessions.
@@ -210,7 +240,7 @@ This starter must not handle real customer data until the following controls are
 
 `.env.example` contains local development settings. Copy it to the root `.env` and `apps/api/.env` as shown above. Real `.env` files are ignored by Git; never commit them. Configure production credentials in a managed secret store.
 
-Auth.js uses GitHub OAuth with PostgreSQL-backed sessions. The web dashboard requires a valid session when all auth settings are configured; the NestJS `GET /auth/session` endpoint verifies the same session cookie against PostgreSQL. The current analytics route contains demo data and is intentionally not tenant-scoped; do not treat authentication as production readiness.
+Auth.js uses GitHub OAuth with PostgreSQL-backed sessions. On first sign-in, a personal organization is created and the user is assigned the OWNER role. Organization and project operations enforce membership and role checks. `GET /analytics/overview` remains a public demo endpoint; live analytics are available at `GET /analytics/projects/:projectId/overview` and require a session plus project membership. Event ingestion uses a project key rather than a user session.
 
 Set `OPENAI_API_KEY` only on the server when an AI service is implemented. Never expose it via a `NEXT_PUBLIC_` variable or browser code. AI endpoints must remain disabled until authentication, tenant-scoped data access, rate limiting, request validation, and usage controls exist.
 

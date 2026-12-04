@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "start:dev": "nest start --watch",
+    "start:worker": "tsx src/worker.ts",
     "build": "nest build",
     "start:prod": "node dist/main",
     "lint": "eslint \"src/**/*.ts\" \"test/**/*.ts\"",
@@ -11,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
@@ -21,9 +23,11 @@
     "@nestjs/websockets": "^10.4.15",
     "@prisma/client": "6.19.3",
     "@pulse/shared": "1.0.0",
+    "bullmq": "^6.7.12",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
     "dotenv": "^16.4.7",
+    "ioredis": "^6.1.1",
     "prisma": "6.19.3",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
@@ -33,6 +37,7 @@
     "@nestjs/cli": "^10.4.9",
     "@nestjs/schematics": "^10.2.3",
     "@nestjs/testing": "^10.4.15",
+    "@types/express": "^5.0.6",
     "@types/node": "^22.10.5",
     "eslint": "^9.17.0",
     "tsx": "^4.19.2",
