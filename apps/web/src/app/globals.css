@@ -44,6 +44,8 @@
 .auth-footer{display:flex;justify-content:space-between;gap:12px;padding-top:18px;border-top:1px solid #f0f0f5;color:#a0a2af;font-size:9px}
 @media(max-width:760px){.auth-page{padding:18px 14px}.auth-shell{max-width:500px;min-height:auto;grid-template-columns:1fr;border-radius:17px}.auth-showcase{min-height:390px;padding:27px 28px 22px}.auth-showcase-copy{margin-top:44px}.auth-showcase-copy h2{max-width:360px;font-size:31px}.auth-showcase-copy p{font-size:12px}.auth-preview{margin-top:23px}.auth-chart{height:74px}.auth-showcase-foot{margin-top:20px}.auth-form-panel{min-height:320px;padding:38px 28px 20px}.auth-form-content h1{font-size:26px}}
 @media(max-width:380px){.auth-showcase{padding-right:21px;padding-left:21px}.auth-showcase-copy h2{font-size:27px}.auth-form-panel{padding-right:21px;padding-left:21px}.auth-footer{font-size:8px}}
+.sidebar{overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin;scrollbar-color:#d8d9e3 transparent}
+.sidebar-help-item{margin-top:12px}
 .projects-panel{margin-bottom:17px;padding:19px;background:#fff;border:1px solid var(--line);border-radius:11px}
 .projects-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:17px}
 .projects-title-row{display:flex;align-items:center;gap:9px}

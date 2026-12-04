@@ -1688,7 +1688,7 @@ export default function Dashboard({
       </nav>
       <div className="nav-label tools-label">MANAGE</div>
       <button className="nav-item" type="button" onClick={openSettings}><Settings2 size={17} /><span>Settings</span></button>
-      <button className="nav-item" type="button" onClick={() => setUtilityDialog("help")}><LifeBuoy size={17} /><span>Help &amp; support</span></button>
+      <button className="nav-item sidebar-help-item" type="button" onClick={() => setUtilityDialog("help")}><LifeBuoy size={17} /><span>Help &amp; support</span></button>
       <div className="sidebar-bottom"><div className="plan-card"><div className="plan-icon"><Sparkles size={16} /></div><strong>Unlock more insights</strong><p>Upgrade to explore advanced analytics and AI-powered reports.</p><button>Explore plans <ArrowUpRight size={14} /></button></div><div className="profile"><div className="profile-avatar">{userInitials}</div><div><strong>{userName}</strong></div>{onSignOut ? <form action={onSignOut}><button className="text-button" type="submit">Sign out</button></form> : <ChevronDown size={15} />}</div></div>
     </aside>
 
