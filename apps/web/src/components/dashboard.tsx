@@ -56,7 +56,13 @@ function MetricCard({ metric }: { metric: AnalyticsOverview["metrics"][number] }
   </article>;
 }
 
-export default function Dashboard() {
+export default function Dashboard({
+  userName = "Rohan Ranjan",
+  onSignOut,
+}: {
+  userName?: string;
+  onSignOut?: () => Promise<void>;
+}) {
   const [data, setData] = useState<AnalyticsOverview>(fallback);
   const [range] = useState("Last 7 days");
   const [question, setQuestion] = useState("");
@@ -93,7 +99,7 @@ export default function Dashboard() {
       <div className="nav-label tools-label">MANAGE</div>
       <a className="nav-item" href="#" onClick={e => e.preventDefault()}><Settings2 size={17} /><span>Settings</span></a>
       <a className="nav-item" href="#" onClick={e => e.preventDefault()}><LifeBuoy size={17} /><span>Help & support</span></a>
-      <div className="sidebar-bottom"><div className="plan-card"><div className="plan-icon"><Sparkles size={16} /></div><strong>Unlock more insights</strong><p>Upgrade to explore advanced analytics and AI-powered reports.</p><button>Explore plans <ArrowUpRight size={14} /></button></div><div className="profile"><div className="profile-avatar">RR</div><div><strong>Rohan Ranjan</strong><small>rohan@example.com</small></div><ChevronDown size={15} /></div></div>
+      <div className="sidebar-bottom"><div className="plan-card"><div className="plan-icon"><Sparkles size={16} /></div><strong>Unlock more insights</strong><p>Upgrade to explore advanced analytics and AI-powered reports.</p><button>Explore plans <ArrowUpRight size={14} /></button></div><div className="profile"><div className="profile-avatar">RR</div><div><strong>{userName}</strong></div>{onSignOut ? <form action={onSignOut}><button className="text-button" type="submit">Sign out</button></form> : <ChevronDown size={15} />}</div></div>
     </aside>
 
     <main className="main-content">

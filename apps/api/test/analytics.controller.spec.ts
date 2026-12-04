@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AnalyticsController } from "../src/analytics.controller";
+import { readSessionToken } from "../src/auth/session.guard";
 import { HealthController } from "../src/health.controller";
 
 describe("AnalyticsController", () => {
@@ -12,6 +13,20 @@ describe("AnalyticsController", () => {
     assert.equal(overview.series.length, 7);
     assert.ok(overview.metrics.every((metric) => metric.id && metric.label));
     assert.ok(overview.series.every((point) => point.date && point.visitors >= 0));
+  });
+});
+
+describe("AuthSessionGuard cookie parsing", () => {
+  it("extracts only the configured session cookie", () => {
+    assert.equal(
+      readSessionToken("theme=dark; authjs.session-token=opaque-token; locale=en", "authjs.session-token"),
+      "opaque-token",
+    );
+    assert.equal(
+      readSessionToken("authjs.session-token-old=wrong-token", "authjs.session-token"),
+      null,
+    );
+    assert.equal(readSessionToken(undefined, "authjs.session-token"), null);
   });
 });
 

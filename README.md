@@ -27,6 +27,14 @@ The API reads the root `.env`; Prisma commands run from the API workspace and al
 cp .env.example apps/api/.env
 ```
 
+To enable GitHub sign-in, copy the template for the web app and fill in the Auth.js and GitHub OAuth values:
+
+```bash
+cp .env.example apps/web/.env.local
+```
+
+Generate `AUTH_SECRET` with `openssl rand -base64 32`. Create a GitHub OAuth App with callback URL `http://localhost:3000/api/auth/callback/github`, then set `AUTH_GITHUB_ID` and `AUTH_GITHUB_SECRET`. `DATABASE_URL` must be available to the web app for Auth.js sessions. Until all three auth values are set, the app remains in local demo mode. Never commit these environment files.
+
 ### Run the demo without a database
 
 The current dashboard and demo API endpoints do not require PostgreSQL or Redis:
@@ -70,6 +78,7 @@ npm run build
 npm run typecheck
 npm run lint
 npm test
+npm audit
 npm run db:generate
 npm run db:migrate
 npm run db:seed
@@ -145,7 +154,7 @@ Redis (:6379) is reserved for future cache, rate limits, and queue coordination.
 ### Milestone 2 — Real product data
 
 - [ ] Complete organization, user, membership, and project model workflows.
-- [ ] Secure authentication and session lifecycle.
+- [x] Secure authentication and session lifecycle foundation (GitHub OAuth and PostgreSQL sessions; authorization is still pending).
 - [ ] RBAC guards and tenant-isolation tests.
 - [ ] Project-scoped ingestion API and SDK.
 - [ ] Event validation, idempotency, quotas, and retention.
@@ -200,6 +209,8 @@ This starter must not handle real customer data until the following controls are
 ## Environment and secrets
 
 `.env.example` contains local development settings. Copy it to the root `.env` and `apps/api/.env` as shown above. Real `.env` files are ignored by Git; never commit them. Configure production credentials in a managed secret store.
+
+Auth.js uses GitHub OAuth with PostgreSQL-backed sessions. The web dashboard requires a valid session when all auth settings are configured; the NestJS `GET /auth/session` endpoint verifies the same session cookie against PostgreSQL. The current analytics route contains demo data and is intentionally not tenant-scoped; do not treat authentication as production readiness.
 
 Set `OPENAI_API_KEY` only on the server when an AI service is implemented. Never expose it via a `NEXT_PUBLIC_` variable or browser code. AI endpoints must remain disabled until authentication, tenant-scoped data access, rate limiting, request validation, and usage controls exist.
 
