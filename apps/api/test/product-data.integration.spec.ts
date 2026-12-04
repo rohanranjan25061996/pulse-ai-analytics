@@ -117,7 +117,12 @@ describe("Milestone 2 product data integration", { skip: !enabled }, () => {
       await queue.add("ingest", { projectId, event }, { jobId: `${projectId}-retry-${eventId}` });
       await queue.add("ingest", {
         projectId,
-        event: { ...event, eventId: randomUUID(), eventName: "page_view" },
+        event: {
+          ...event,
+          eventId: randomUUID(),
+          eventName: "page_view",
+          properties: {},
+        },
       });
       await completion;
 
